@@ -156,53 +156,128 @@
     return cell
   }
 
-  function renderCounts(): void {
-    countSummary.textContent =
-      countLabel(samplers.size, 'sampler', 'samplers') + ', ' + countLabel(pools.size, 'pool', 'pools')
+  function setText(element: HTMLElement, text: string): void {
+    if (element.textContent !== text) element.textContent = text
   }
 
-  function renderPools(): void {
-    while (poolsBody.firstChild) poolsBody.removeChild(poolsBody.firstChild)
-    let hasPools = pools.size > 0
-    poolsEmpty.hidden = hasPools
-    poolsTableWrap.hidden = !hasPools
-    if (!hasPools) {
-      poolsEmpty.textContent =
-        samplers.size === 0
-          ? 'No samplers yet. Use "+ Add sampler" or "+ size series" to start.'
-          : 'No pools yet. Samplers in fixed mode do not contribute to a pool.'
-      return
+  function setTitle(element: HTMLElement, title: string): void {
+    if (element.title !== title) element.title = title
+  }
+
+  function setDisabled(button: HTMLButtonElement, disabled: boolean): void {
+    if (button.disabled !== disabled) button.disabled = disabled
+  }
+
+  function setHidden(element: HTMLElement, hidden: boolean): void {
+    if (element.hidden !== hidden) element.hidden = hidden
+  }
+
+  function setBadge(badge: HTMLSpanElement, className: string, text: string): void {
+    if (badge.className !== className) badge.className = className
+    if (badge.textContent !== text) badge.textContent = text
+  }
+
+  function renderCounts(): void {
+    setText(
+      countSummary,
+      countLabel(samplers.size, 'sampler', 'samplers') + ', ' + countLabel(pools.size, 'pool', 'pools'),
+    )
+  }
+
+  type PoolRow = {
+    row: HTMLTableRowElement
+    color: string
+    dot: HTMLSpanElement
+    key: HTMLSpanElement
+    shape: HTMLTableCellElement
+    method: HTMLTableCellElement
+    connectivity: HTMLTableCellElement
+    samplers: HTMLTableCellElement
+    count: HTMLTableCellElement
+    mean: HTMLTableCellElement
+    median: HTMLTableCellElement
+    std: HTMLTableCellElement
+    min: HTMLTableCellElement
+    max: HTMLTableCellElement
+    rate: HTMLTableCellElement
+  }
+
+  let poolRows = new Map<string, PoolRow>()
+
+  function createPoolRow(): PoolRow {
+    let row = document.createElement('tr')
+    let poolCell = document.createElement('td')
+    let poolWrap = document.createElement('span')
+    poolWrap.className = 'pool-cell'
+    let dot = document.createElement('span')
+    dot.className = 'color-dot'
+    let key = document.createElement('span')
+    key.className = 'pool-key'
+    poolWrap.appendChild(dot)
+    poolWrap.appendChild(key)
+    poolCell.appendChild(poolWrap)
+    row.appendChild(poolCell)
+    let shape = createCell('')
+    let method = createCell('')
+    let connectivity = createCell('')
+    let samplers = createCell('')
+    let count = createCell('', 'num')
+    let mean = createCell('', 'num')
+    let median = createCell('', 'num')
+    let std = createCell('', 'num')
+    let min = createCell('', 'num')
+    let max = createCell('', 'num')
+    let rate = createCell('', 'num')
+    row.appendChild(shape)
+    row.appendChild(method)
+    row.appendChild(connectivity)
+    row.appendChild(samplers)
+    row.appendChild(count)
+    row.appendChild(mean)
+    row.appendChild(median)
+    row.appendChild(std)
+    row.appendChild(min)
+    row.appendChild(max)
+    row.appendChild(rate)
+    return {
+      row: row,
+      color: '',
+      dot: dot,
+      key: key,
+      shape: shape,
+      method: method,
+      connectivity: connectivity,
+      samplers: samplers,
+      count: count,
+      mean: mean,
+      median: median,
+      std: std,
+      min: min,
+      max: max,
+      rate: rate,
     }
-    for (let pool of pools.values()) {
-      let row = document.createElement('tr')
-      let poolCell = document.createElement('td')
-      let poolWrap = document.createElement('span')
-      poolWrap.className = 'pool-cell'
-      let dot = document.createElement('span')
-      dot.className = 'color-dot'
-      dot.style.backgroundColor = pool.color
-      let key = document.createElement('span')
-      key.className = 'pool-key'
-      key.textContent = pool.key
-      poolWrap.appendChild(dot)
-      poolWrap.appendChild(key)
-      poolCell.appendChild(poolWrap)
-      row.appendChild(poolCell)
-      row.appendChild(createCell(formatShape(pool.width, pool.height)))
-      row.appendChild(createCell(pool.mode))
-      row.appendChild(createCell(pool.connectivity + '-neigh'))
-      let samplerText =
-        pool.sampler_ids.length === 0
-          ? '0 ' + MIDDLE_DOT + ' samples kept'
-          : pool.sampler_ids.join(', ') + ' (' + pool.active_samplers + ' running)'
-      row.appendChild(createCell(samplerText))
-      row.appendChild(createCell(pool.trials_done.toLocaleString(), 'num'))
-      let meanCell = document.createElement('td')
-      meanCell.className = 'num'
-      if (pool.stats) {
-        meanCell.textContent = formatMeanStderr(pool.stats)
-        meanCell.title =
-          'p10 ' +
+  }
+
+  function updatePoolRow(ref: PoolRow, pool: PoolSummary): void {
+    if (ref.color !== pool.color) {
+      ref.color = pool.color
+      ref.dot.style.backgroundColor = pool.color
+    }
+    setText(ref.key, pool.key)
+    setText(ref.shape, formatShape(pool.width, pool.height))
+    setText(ref.method, pool.mode)
+    setText(ref.connectivity, pool.connectivity + '-neigh')
+    let samplerText =
+      pool.sampler_ids.length === 0
+        ? '0 ' + MIDDLE_DOT + ' samples kept'
+        : pool.sampler_ids.join(', ') + ' (' + pool.active_samplers + ' running)'
+    setText(ref.samplers, samplerText)
+    setText(ref.count, pool.trials_done.toLocaleString())
+    if (pool.stats) {
+      setText(ref.mean, formatMeanStderr(pool.stats))
+      setTitle(
+        ref.mean,
+        'p10 ' +
           formatStat(pool.stats.p10) +
           ' ' +
           MIDDLE_DOT +
@@ -215,42 +290,178 @@
           ' ' +
           MIDDLE_DOT +
           ' p90 ' +
-          formatStat(pool.stats.p90)
-      } else {
-        meanCell.textContent = 'p_c ' + formatPc(pool.pc, pool.pc_error)
-        meanCell.title = 'Bernoulli sweep pool: p_c from the 0.5 crossing; f* distribution stats do not apply'
+          formatStat(pool.stats.p90),
+      )
+    } else {
+      setText(ref.mean, 'p_c ' + formatPc(pool.pc, pool.pc_error))
+      setTitle(ref.mean, 'Bernoulli sweep pool: p_c from the 0.5 crossing; f* distribution stats do not apply')
+    }
+    setText(ref.median, pool.stats ? formatStat(pool.stats.median) : '\u2014')
+    setText(ref.std, pool.stats ? formatStat(pool.stats.std) : '\u2014')
+    setText(ref.min, pool.stats ? formatStat(pool.stats.min) : '\u2014')
+    setText(ref.max, pool.stats ? formatStat(pool.stats.max) : '\u2014')
+    setText(ref.rate, formatRate(poolRate(pool.key)))
+  }
+
+  function renderPools(): void {
+    for (let entry of Array.from(poolRows.entries())) {
+      if (!pools.has(entry[0])) {
+        entry[1].row.remove()
+        poolRows.delete(entry[0])
       }
-      row.appendChild(meanCell)
-      row.appendChild(createCell(pool.stats ? formatStat(pool.stats.median) : '\u2014', 'num'))
-      row.appendChild(createCell(pool.stats ? formatStat(pool.stats.std) : '\u2014', 'num'))
-      row.appendChild(createCell(pool.stats ? formatStat(pool.stats.min) : '\u2014', 'num'))
-      row.appendChild(createCell(pool.stats ? formatStat(pool.stats.max) : '\u2014', 'num'))
-      row.appendChild(createCell(formatRate(poolRate(pool.key)), 'num'))
-      poolsBody.appendChild(row)
+    }
+    let hasPools = pools.size > 0
+    setHidden(poolsEmpty, hasPools)
+    setHidden(poolsTableWrap, !hasPools)
+    if (!hasPools) {
+      setText(
+        poolsEmpty,
+        samplers.size === 0
+          ? 'No samplers yet. Use "+ Add sampler" or "+ size series" to start.'
+          : 'No pools yet. Samplers in fixed mode do not contribute to a pool.',
+      )
+      return
+    }
+    let rowIndex = 0
+    for (let pool of pools.values()) {
+      let ref = poolRows.get(pool.key)
+      if (!ref) {
+        ref = createPoolRow()
+        poolRows.set(pool.key, ref)
+      }
+      updatePoolRow(ref, pool)
+      let target = poolsBody.children[rowIndex] || null
+      if (target !== ref.row) poolsBody.insertBefore(ref.row, target)
+      rowIndex++
     }
   }
 
-  function addActionButton(group: HTMLElement, id: string, action: string, label: string): void {
+  type SamplerRow = {
+    row: HTMLTableRowElement
+    color: string
+    dot: HTMLSpanElement
+    idText: HTMLSpanElement
+    poolText: HTMLSpanElement
+    shape: HTMLTableCellElement
+    method: HTMLTableCellElement
+    connectivity: HTMLTableCellElement
+    statusBadge: HTMLSpanElement
+    errorText: HTMLSpanElement
+    trials: HTMLTableCellElement
+    elapsed: HTMLTableCellElement
+    pc: HTMLTableCellElement
+    stopButton: HTMLButtonElement
+    resumeButton: HTMLButtonElement
+    removeButton: HTMLButtonElement
+  }
+
+  let samplerRows = new Map<string, SamplerRow>()
+
+  function createActionButton(id: string, action: string, label: string): HTMLButtonElement {
     let button = document.createElement('button')
     button.type = 'button'
     button.className = 'small'
     button.dataset.action = action
     button.dataset.id = id
     button.textContent = label
-    button.disabled = pendingActions.has(id + ':' + action)
-    group.appendChild(button)
+    return button
   }
 
-  function renderSamplers(): void {
-    while (samplersBody.firstChild) samplersBody.removeChild(samplersBody.firstChild)
-    let hasSamplers = samplers.size > 0
-    samplersEmpty.hidden = hasSamplers
-    samplersTableWrap.hidden = !hasSamplers
-    if (!hasSamplers) return
-    for (let sampler of samplers.values()) {
-      let row = document.createElement('tr')
-      row.title =
-        'seed ' +
+  function createSamplerRow(sampler: SamplerSummary): SamplerRow {
+    let row = document.createElement('tr')
+    let idCell = document.createElement('td')
+    let idWrap = document.createElement('span')
+    idWrap.className = 'pool-cell'
+    let dot = document.createElement('span')
+    dot.className = 'color-dot'
+    let idText = document.createElement('span')
+    idText.textContent = sampler.id
+    idWrap.appendChild(dot)
+    idWrap.appendChild(idText)
+    idCell.appendChild(idWrap)
+    row.appendChild(idCell)
+
+    let poolCell = document.createElement('td')
+    let poolText = document.createElement('span')
+    poolText.className = 'pool-key'
+    poolCell.appendChild(poolText)
+    row.appendChild(poolCell)
+
+    let shape = createCell('')
+    let method = createCell('')
+    let connectivity = createCell('')
+    row.appendChild(shape)
+    row.appendChild(method)
+    row.appendChild(connectivity)
+
+    let statusCell = document.createElement('td')
+    let statusBadge = document.createElement('span')
+    statusCell.appendChild(statusBadge)
+    let errorText = document.createElement('span')
+    errorText.className = 'error-text'
+    errorText.hidden = true
+    statusCell.appendChild(errorText)
+    row.appendChild(statusCell)
+
+    let trials = createCell('', 'num')
+    let elapsed = createCell('', 'num')
+    let pc = createCell('', 'num')
+    row.appendChild(trials)
+    row.appendChild(elapsed)
+    row.appendChild(pc)
+
+    let actionsCell = document.createElement('td')
+    let group = document.createElement('div')
+    group.className = 'action-group'
+    let stopButton = createActionButton(sampler.id, 'stop', 'Stop')
+    let resumeButton = createActionButton(sampler.id, 'resume', 'Resume')
+    let removeButton = createActionButton(sampler.id, 'remove', 'Remove')
+    group.appendChild(stopButton)
+    group.appendChild(resumeButton)
+    group.appendChild(removeButton)
+    actionsCell.appendChild(group)
+    row.appendChild(actionsCell)
+
+    return {
+      row: row,
+      color: '',
+      dot: dot,
+      idText: idText,
+      poolText: poolText,
+      shape: shape,
+      method: method,
+      connectivity: connectivity,
+      statusBadge: statusBadge,
+      errorText: errorText,
+      trials: trials,
+      elapsed: elapsed,
+      pc: pc,
+      stopButton: stopButton,
+      resumeButton: resumeButton,
+      removeButton: removeButton,
+    }
+  }
+
+  function updateSamplerRow(ref: SamplerRow, sampler: SamplerSummary): void {
+    let color = poolColor(sampler.pool_key)
+    if (ref.color !== color) {
+      ref.color = color
+      ref.dot.style.backgroundColor = color
+    }
+    setText(ref.idText, sampler.id)
+    setText(ref.poolText, sampler.pool_key || '\u2014')
+    setText(ref.shape, formatShape(sampler.params.width, sampler.params.height))
+    setText(ref.method, sampler.params.mode)
+    setText(ref.connectivity, sampler.params.connectivity + '-neigh')
+    setBadge(ref.statusBadge, 'status-badge status-' + sampler.status, sampler.status)
+    setText(ref.errorText, sampler.error || '')
+    setHidden(ref.errorText, !sampler.error)
+    setText(ref.trials, sampler.trials_done.toLocaleString())
+    setText(ref.elapsed, (sampler.elapsed_ms / 1000).toFixed(1) + ' s')
+    setText(ref.pc, formatPc(sampler.pc, sampler.pc_error))
+    setTitle(
+      ref.row,
+      'seed ' +
         sampler.params.seed +
         ' ' +
         MIDDLE_DOT +
@@ -265,62 +476,37 @@
             sampler.params.pMax +
             ' step ' +
             sampler.params.pStep
-          : '')
+          : ''),
+    )
+    setHidden(ref.stopButton, sampler.status !== 'running')
+    setDisabled(ref.stopButton, pendingActions.has(sampler.id + ':stop'))
+    setHidden(ref.resumeButton, sampler.status !== 'stopped')
+    setDisabled(ref.resumeButton, pendingActions.has(sampler.id + ':resume'))
+    setDisabled(ref.removeButton, pendingActions.has(sampler.id + ':remove'))
+  }
 
-      let idCell = document.createElement('td')
-      let idWrap = document.createElement('span')
-      idWrap.className = 'pool-cell'
-      let dot = document.createElement('span')
-      dot.className = 'color-dot'
-      dot.style.backgroundColor = poolColor(sampler.pool_key)
-      let idText = document.createElement('span')
-      idText.textContent = sampler.id
-      idWrap.appendChild(dot)
-      idWrap.appendChild(idText)
-      idCell.appendChild(idWrap)
-      row.appendChild(idCell)
-
-      let poolCell = document.createElement('td')
-      let poolText = document.createElement('span')
-      poolText.className = 'pool-key'
-      poolText.textContent = sampler.pool_key || '\u2014'
-      poolCell.appendChild(poolText)
-      row.appendChild(poolCell)
-
-      row.appendChild(createCell(formatShape(sampler.params.width, sampler.params.height)))
-      row.appendChild(createCell(sampler.params.mode))
-      row.appendChild(createCell(sampler.params.connectivity + '-neigh'))
-
-      let statusCell = document.createElement('td')
-      let badge = document.createElement('span')
-      badge.className = 'status-badge status-' + sampler.status
-      badge.textContent = sampler.status
-      statusCell.appendChild(badge)
-      if (sampler.error) {
-        let errorText = document.createElement('span')
-        errorText.className = 'error-text'
-        errorText.textContent = sampler.error
-        statusCell.appendChild(errorText)
+  function renderSamplers(): void {
+    for (let entry of Array.from(samplerRows.entries())) {
+      if (!samplers.has(entry[0])) {
+        entry[1].row.remove()
+        samplerRows.delete(entry[0])
       }
-      row.appendChild(statusCell)
-
-      row.appendChild(createCell(sampler.trials_done.toLocaleString(), 'num'))
-      row.appendChild(createCell((sampler.elapsed_ms / 1000).toFixed(1) + ' s', 'num'))
-      row.appendChild(createCell(formatPc(sampler.pc, sampler.pc_error), 'num'))
-
-      let actionsCell = document.createElement('td')
-      let group = document.createElement('div')
-      group.className = 'action-group'
-      if (sampler.status === 'running') {
-        addActionButton(group, sampler.id, 'stop', 'Stop')
-      } else if (sampler.status === 'stopped') {
-        addActionButton(group, sampler.id, 'resume', 'Resume')
+    }
+    let hasSamplers = samplers.size > 0
+    setHidden(samplersEmpty, hasSamplers)
+    setHidden(samplersTableWrap, !hasSamplers)
+    if (!hasSamplers) return
+    let rowIndex = 0
+    for (let sampler of samplers.values()) {
+      let ref = samplerRows.get(sampler.id)
+      if (!ref) {
+        ref = createSamplerRow(sampler)
+        samplerRows.set(sampler.id, ref)
       }
-      addActionButton(group, sampler.id, 'remove', 'Remove')
-      actionsCell.appendChild(group)
-      row.appendChild(actionsCell)
-
-      samplersBody.appendChild(row)
+      updateSamplerRow(ref, sampler)
+      let target = samplersBody.children[rowIndex] || null
+      if (target !== ref.row) samplersBody.insertBefore(ref.row, target)
+      rowIndex++
     }
   }
 
@@ -360,161 +546,299 @@
     return '\u2014'
   }
 
-  function renderSeries(): void {
-    while (seriesListElement.firstChild) seriesListElement.removeChild(seriesListElement.firstChild)
-    let hasSeries = seriesList.length > 0
-    seriesEmpty.hidden = hasSeries
-    if (!hasSeries) return
-    for (let seriesIndex = 0; seriesIndex < seriesList.length; seriesIndex++) {
-      let series = seriesList[seriesIndex]
-      let block = document.createElement('div')
-      block.className = 'series-block'
+  type SeriesStepRow = {
+    row: HTMLTableRowElement
+    step: HTMLTableCellElement
+    shape: HTMLTableCellElement
+    aspect: HTMLTableCellElement
+    stateBadge: HTMLSpanElement
+    trials: HTMLTableCellElement
+    std: HTMLTableCellElement
+    windowStd: HTMLTableCellElement
+    diff: HTMLTableCellElement
+    checks: HTMLTableCellElement
+    trend: HTMLTableCellElement
+    trendKey: string
+  }
 
-      let head = document.createElement('div')
-      head.className = 'series-head'
-      let headLeft = document.createElement('div')
-      let title = document.createElement('strong')
-      title.textContent = 'Ladder ' + series.id + ' '
-      let badge = document.createElement('span')
-      badge.className = 'status-badge ' + stateClass(series.status)
-      badge.textContent = series.status
-      title.appendChild(badge)
-      headLeft.appendChild(title)
-      let meta = document.createElement('div')
-      meta.className = 'series-meta'
-      let config = series.config
-      meta.textContent =
-        'start ' +
-        config.start +
-        ' ' +
-        MIDDLE_DOT +
-        ' pattern ' +
-        config.pattern +
-        ' ' +
-        MIDDLE_DOT +
-        ' tolerance ' +
-        (config.tolerance * 100).toFixed(2) +
-        '% ' +
-        MIDDLE_DOT +
-        ' window ' +
-        config.window.toLocaleString() +
-        ' ' +
-        MIDDLE_DOT +
-        ' K = ' +
-        config.consecutive +
-        ' ' +
-        MIDDLE_DOT +
-        ' min ' +
-        config.minTrials.toLocaleString() +
-        ' trials ' +
-        MIDDLE_DOT +
-        ' ' +
-        config.connectivity +
-        '-neigh ' +
-        MIDDLE_DOT +
-        ' seed ' +
-        config.seed
-      headLeft.appendChild(meta)
-      head.appendChild(headLeft)
-      if (series.status === 'running') {
-        let stopButton = document.createElement('button')
-        stopButton.type = 'button'
-        stopButton.className = 'small'
-        stopButton.dataset.seriesAction = 'stop'
-        stopButton.dataset.seriesId = series.id
-        stopButton.textContent = 'Stop ladder'
-        stopButton.disabled = pendingActions.has('series:' + series.id + ':stop')
-        head.appendChild(stopButton)
-      }
-      block.appendChild(head)
+  type SeriesBlock = {
+    root: HTMLDivElement
+    titleText: HTMLSpanElement
+    badge: HTMLSpanElement
+    meta: HTMLDivElement
+    stopButton: HTMLButtonElement
+    tbody: HTMLTableSectionElement
+    stepRows: Map<number, SeriesStepRow>
+  }
 
-      let wrap = document.createElement('div')
-      wrap.className = 'series-steps-wrap'
-      let table = document.createElement('table')
-      table.className = 'data-table'
-      let thead = document.createElement('thead')
-      let headRow = document.createElement('tr')
-      let headers = [
-        '#',
-        'w\u00d7h',
-        'Aspect',
-        'State',
-        'Trials',
-        'std (cum)',
-        'Window std',
-        'Rel. diff / tol',
-        'Checks',
-        'std vs trials',
-      ]
-      for (let headerIndex = 0; headerIndex < headers.length; headerIndex++) {
-        let th = document.createElement('th')
-        th.textContent = headers[headerIndex]
-        if (headerIndex >= 4 && headerIndex <= 8) th.className = 'num'
-        headRow.appendChild(th)
-      }
-      thead.appendChild(headRow)
-      table.appendChild(thead)
-      let tbody = document.createElement('tbody')
-      for (let stepIndex = 0; stepIndex < series.steps.length; stepIndex++) {
-        let step = series.steps[stepIndex]
-        let row = document.createElement('tr')
-        row.appendChild(createCell(String(step.index + 1), 'num'))
-        row.appendChild(createCell(formatShape(step.width, step.height)))
-        row.appendChild(createCell(formatAspect(step.width, step.height)))
-        let stateCell = document.createElement('td')
-        let stateBadge = document.createElement('span')
-        stateBadge.className = 'status-badge ' + stateClass(step.state)
-        stateBadge.textContent = step.state
-        stateCell.appendChild(stateBadge)
-        row.appendChild(stateCell)
-        row.appendChild(createCell(step.trials_done.toLocaleString(), 'num'))
-        row.appendChild(createCell(formatStat(step.std), 'num'))
-        row.appendChild(createCell(formatStat(step.window_std), 'num'))
-        let diffText: string
-        if (step.relative_diff !== null) {
-          diffText = formatPercent(step.relative_diff) + ' / ' + formatPercent(step.tolerance)
-        } else if (step.state === 'running' && step.trials_done < step.min_trials) {
-          diffText = 'waiting (' + step.min_trials.toLocaleString() + ' min trials)'
-        } else {
-          diffText = '\u2014'
-        }
-        let diffCell = createCell(diffText, 'num')
-        row.appendChild(diffCell)
-        let checksText =
-          step.state === 'running'
-            ? step.checks + '/' + step.required_checks
-            : step.state === 'stable'
-              ? step.required_checks + '/' + step.required_checks
-              : '\u2014'
-        row.appendChild(createCell(checksText, 'num'))
-        let trendCell = createCell(formatTrend(step, step.state))
-        trendCell.title =
-          step.trend.length > 0
-            ? 'std vs trials: ' +
-              step.trend
-                .map(function (point) {
-                  return point.std.toFixed(5) + ' @ ' + point.trials.toLocaleString()
-                })
-                .join(', ')
-            : 'no checks yet'
-        row.appendChild(trendCell)
-        tbody.appendChild(row)
-      }
-      table.appendChild(tbody)
-      wrap.appendChild(table)
-      block.appendChild(wrap)
-      seriesListElement.appendChild(block)
+  let seriesBlocks = new Map<string, SeriesBlock>()
+
+  function seriesMetaText(config: SeriesConfig): string {
+    return (
+      'start ' +
+      config.start +
+      ' ' +
+      MIDDLE_DOT +
+      ' pattern ' +
+      config.pattern +
+      ' ' +
+      MIDDLE_DOT +
+      ' tolerance ' +
+      (config.tolerance * 100).toFixed(2) +
+      '% ' +
+      MIDDLE_DOT +
+      ' window ' +
+      config.window.toLocaleString() +
+      ' ' +
+      MIDDLE_DOT +
+      ' K = ' +
+      config.consecutive +
+      ' ' +
+      MIDDLE_DOT +
+      ' min ' +
+      config.minTrials.toLocaleString() +
+      ' trials ' +
+      MIDDLE_DOT +
+      ' ' +
+      config.connectivity +
+      '-neigh ' +
+      MIDDLE_DOT +
+      ' seed ' +
+      config.seed
+    )
+  }
+
+  function createSeriesBlock(series: SeriesSummary): SeriesBlock {
+    let root = document.createElement('div')
+    root.className = 'series-block'
+    let head = document.createElement('div')
+    head.className = 'series-head'
+    let headLeft = document.createElement('div')
+    let title = document.createElement('strong')
+    let titleText = document.createElement('span')
+    let badge = document.createElement('span')
+    title.appendChild(titleText)
+    title.appendChild(badge)
+    headLeft.appendChild(title)
+    let meta = document.createElement('div')
+    meta.className = 'series-meta'
+    headLeft.appendChild(meta)
+    head.appendChild(headLeft)
+    let stopButton = document.createElement('button')
+    stopButton.type = 'button'
+    stopButton.className = 'small'
+    stopButton.dataset.seriesAction = 'stop'
+    stopButton.dataset.seriesId = series.id
+    stopButton.textContent = 'Stop ladder'
+    head.appendChild(stopButton)
+    root.appendChild(head)
+
+    let wrap = document.createElement('div')
+    wrap.className = 'series-steps-wrap'
+    let table = document.createElement('table')
+    table.className = 'data-table'
+    let thead = document.createElement('thead')
+    let headRow = document.createElement('tr')
+    let headers = [
+      '#',
+      'w\u00d7h',
+      'Aspect',
+      'State',
+      'Trials',
+      'std (cum)',
+      'Window std',
+      'Rel. diff / tol',
+      'Checks',
+      'std vs trials',
+    ]
+    for (let headerIndex = 0; headerIndex < headers.length; headerIndex++) {
+      let th = document.createElement('th')
+      th.textContent = headers[headerIndex]
+      if (headerIndex >= 4 && headerIndex <= 8) th.className = 'num'
+      headRow.appendChild(th)
+    }
+    thead.appendChild(headRow)
+    table.appendChild(thead)
+    let tbody = document.createElement('tbody')
+    table.appendChild(tbody)
+    wrap.appendChild(table)
+    root.appendChild(wrap)
+    return {
+      root: root,
+      titleText: titleText,
+      badge: badge,
+      meta: meta,
+      stopButton: stopButton,
+      tbody: tbody,
+      stepRows: new Map<number, SeriesStepRow>(),
     }
   }
 
+  function createSeriesStepRow(step: SeriesStepSummary): SeriesStepRow {
+    let row = document.createElement('tr')
+    let stepCell = createCell('', 'num')
+    let shape = createCell('')
+    let aspect = createCell('')
+    let stateCell = document.createElement('td')
+    let stateBadge = document.createElement('span')
+    stateCell.appendChild(stateBadge)
+    let trials = createCell('', 'num')
+    let std = createCell('', 'num')
+    let windowStd = createCell('', 'num')
+    let diff = createCell('', 'num')
+    let checks = createCell('', 'num')
+    let trend = createCell('')
+    row.appendChild(stepCell)
+    row.appendChild(shape)
+    row.appendChild(aspect)
+    row.appendChild(stateCell)
+    row.appendChild(trials)
+    row.appendChild(std)
+    row.appendChild(windowStd)
+    row.appendChild(diff)
+    row.appendChild(checks)
+    row.appendChild(trend)
+    return {
+      row: row,
+      step: stepCell,
+      shape: shape,
+      aspect: aspect,
+      stateBadge: stateBadge,
+      trials: trials,
+      std: std,
+      windowStd: windowStd,
+      diff: diff,
+      checks: checks,
+      trend: trend,
+      trendKey: '',
+    }
+  }
+
+  function updateSeriesStepRow(ref: SeriesStepRow, step: SeriesStepSummary): void {
+    setText(ref.step, String(step.index + 1))
+    setText(ref.shape, formatShape(step.width, step.height))
+    setText(ref.aspect, formatAspect(step.width, step.height))
+    setBadge(ref.stateBadge, 'status-badge ' + stateClass(step.state), step.state)
+    setText(ref.trials, step.trials_done.toLocaleString())
+    setText(ref.std, formatStat(step.std))
+    setText(ref.windowStd, formatStat(step.window_std))
+    let diffText: string
+    if (step.relative_diff !== null) {
+      diffText = formatPercent(step.relative_diff) + ' / ' + formatPercent(step.tolerance)
+    } else if (step.state === 'running' && step.trials_done < step.min_trials) {
+      diffText = 'waiting (' + step.min_trials.toLocaleString() + ' min trials)'
+    } else {
+      diffText = '\u2014'
+    }
+    setText(ref.diff, diffText)
+    let checksText =
+      step.state === 'running'
+        ? step.checks + '/' + step.required_checks
+        : step.state === 'stable'
+          ? step.required_checks + '/' + step.required_checks
+          : '\u2014'
+    setText(ref.checks, checksText)
+    setText(ref.trend, formatTrend(step, step.state))
+    let last = step.trend.length > 0 ? step.trend[step.trend.length - 1] : null
+    let trendKey = step.trend.length + '|' + (last ? last.trials + '|' + last.std : '') + '|' + step.state
+    if (ref.trendKey !== trendKey) {
+      ref.trendKey = trendKey
+      ref.trend.title =
+        step.trend.length > 0
+          ? 'std vs trials: ' +
+            step.trend
+              .map(function (point) {
+                return point.std.toFixed(5) + ' @ ' + point.trials.toLocaleString()
+              })
+              .join(', ')
+          : 'no checks yet'
+    }
+  }
+
+  function updateSeriesBlock(ref: SeriesBlock, series: SeriesSummary): void {
+    setText(ref.titleText, 'Ladder ' + series.id + ' ')
+    setBadge(ref.badge, 'status-badge ' + stateClass(series.status), series.status)
+    setText(ref.meta, seriesMetaText(series.config))
+    setHidden(ref.stopButton, series.status !== 'running')
+    setDisabled(ref.stopButton, pendingActions.has('series:' + series.id + ':stop'))
+    for (let index of Array.from(ref.stepRows.keys())) {
+      if (index >= series.steps.length) {
+        let stale = ref.stepRows.get(index)
+        if (stale) stale.row.remove()
+        ref.stepRows.delete(index)
+      }
+    }
+    for (let index = 0; index < series.steps.length; index++) {
+      let step = series.steps[index]
+      let rowRef = ref.stepRows.get(step.index)
+      if (!rowRef) {
+        rowRef = createSeriesStepRow(step)
+        ref.stepRows.set(step.index, rowRef)
+      }
+      updateSeriesStepRow(rowRef, step)
+      let target = ref.tbody.children[index] || null
+      if (target !== rowRef.row) ref.tbody.insertBefore(rowRef.row, target)
+    }
+  }
+
+  function renderSeries(): void {
+    let wanted = new Set<string>()
+    for (let index = 0; index < seriesList.length; index++) wanted.add(seriesList[index].id)
+    for (let entry of Array.from(seriesBlocks.entries())) {
+      if (!wanted.has(entry[0])) {
+        entry[1].root.remove()
+        seriesBlocks.delete(entry[0])
+      }
+    }
+    let hasSeries = seriesList.length > 0
+    setHidden(seriesEmpty, hasSeries)
+    if (!hasSeries) return
+    for (let index = 0; index < seriesList.length; index++) {
+      let series = seriesList[index]
+      let blockRef = seriesBlocks.get(series.id)
+      if (!blockRef) {
+        blockRef = createSeriesBlock(series)
+        seriesBlocks.set(series.id, blockRef)
+      }
+      updateSeriesBlock(blockRef, series)
+      let target = seriesListElement.children[index] || null
+      if (target !== blockRef.root) seriesListElement.insertBefore(blockRef.root, target)
+    }
+  }
+
+  type LegendItem = {
+    item: HTMLLIElement
+    color: string
+    dot: HTMLSpanElement
+    text: HTMLSpanElement
+  }
+
+  let legendItems = new Map<string, LegendItem>()
+
   function renderCurveLegend(): void {
-    while (curveLegend.firstChild) curveLegend.removeChild(curveLegend.firstChild)
+    for (let entry of Array.from(legendItems.entries())) {
+      if (!pools.has(entry[0])) {
+        entry[1].item.remove()
+        legendItems.delete(entry[0])
+      }
+    }
+    let itemIndex = 0
     for (let pool of pools.values()) {
-      let item = document.createElement('li')
-      let dot = document.createElement('span')
-      dot.className = 'color-dot'
-      dot.style.backgroundColor = pool.color
-      let text = document.createElement('span')
+      let ref = legendItems.get(pool.key)
+      if (!ref) {
+        let item = document.createElement('li')
+        let dot = document.createElement('span')
+        dot.className = 'color-dot'
+        let text = document.createElement('span')
+        item.appendChild(dot)
+        item.appendChild(text)
+        ref = { item: item, color: '', dot: dot, text: text }
+        legendItems.set(pool.key, ref)
+      }
+      if (ref.color !== pool.color) {
+        ref.color = pool.color
+        ref.dot.style.backgroundColor = pool.color
+      }
       let label =
         pool.mode +
         ' ' +
@@ -530,10 +854,10 @@
         ' p_c ' +
         formatPc(pool.pc, pool.pc_error)
       if (pool.active_samplers === 0) label += ' ' + MIDDLE_DOT + ' inactive, samples kept'
-      text.textContent = label
-      item.appendChild(dot)
-      item.appendChild(text)
-      curveLegend.appendChild(item)
+      setText(ref.text, label)
+      let target = curveLegend.children[itemIndex] || null
+      if (target !== ref.item) curveLegend.insertBefore(ref.item, target)
+      itemIndex++
     }
   }
 
@@ -949,7 +1273,7 @@
       let limitText = group.fit
         ? '\u2192 p_c(' + INFINITY + ') \u2248 ' + group.fit.pc_infinity.toFixed(5) + ' ' + PLUS_MINUS + ' ' + group.fit.pc_infinity_error.toFixed(5)
         : '\u2192 ' + group.message
-      panel.title.textContent = 'aspect ' + group.aspect + ' (' + group.orientation + ') ' + limitText
+      setText(panel.title, 'aspect ' + group.aspect + ' (' + group.orientation + ') ' + limitText)
       if (group.fit) {
         let summaryParts = [
           'slope a = ' + group.fit.slope.toFixed(5),
@@ -959,10 +1283,12 @@
           NU + ' = 4/3',
         ]
         if (group.reference !== null) summaryParts.push('reference ' + (group.reference as number).toFixed(8))
-        panel.summary.textContent = summaryParts.join(' ' + MIDDLE_DOT + ' ')
+        setText(panel.summary, summaryParts.join(' ' + MIDDLE_DOT + ' '))
       } else {
-        panel.summary.textContent =
-          'need 3 distinct sizes of this aspect ratio (have ' + group.distinct_sizes + ')'
+        setText(
+          panel.summary,
+          'need 3 distinct sizes of this aspect ratio (have ' + group.distinct_sizes + ')',
+        )
       }
       drawConvergenceGroup(panel.context, group)
     }

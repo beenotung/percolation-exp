@@ -807,10 +807,14 @@ function handleWorkerMessage(
       markDone(sampler, pool)
       return
     }
-    let createdSamplers = processSeriesChecks(pool)
+    let ladderOutcome = processSeriesChecks(pool)
     broadcastUpdate(sampler)
-    for (let index = 0; index < createdSamplers.length; index++) {
-      let created = createdSamplers[index]
+    for (let index = 0; index < ladderOutcome.settledSamplers.length; index++) {
+      let settled = ladderOutcome.settledSamplers[index]
+      if (settled !== sampler) broadcastUpdate(settled)
+    }
+    for (let index = 0; index < ladderOutcome.createdSamplers.length; index++) {
+      let created = ladderOutcome.createdSamplers[index]
       broadcast('added', {
         sampler: summarizeSampler(created),
         pool: created.poolKey ? summarizePool(pools.get(created.poolKey) as Pool) : null,
@@ -1283,8 +1287,12 @@ function markSeriesStoppedForSampler(sampler: SamplerInstance): void {
   }
 }
 
-function processSeriesChecks(pool: OrderPool): SamplerInstance[] {
+function processSeriesChecks(pool: OrderPool): {
+  createdSamplers: SamplerInstance[]
+  settledSamplers: SamplerInstance[]
+} {
   let createdSamplers: SamplerInstance[] = []
+  let settledSamplers: SamplerInstance[] = []
   for (let series of seriesMap.values()) {
     if (series.status !== 'running') continue
     let step = series.steps[series.currentStep]
@@ -1331,6 +1339,7 @@ function processSeriesChecks(pool: OrderPool): SamplerInstance[] {
       step.windowStd = finiteOrNull(windowStd)
       step.relativeDiff = finiteOrNull(relativeDiff)
       freezeAndStop(sampler, 'stopped')
+      settledSamplers.push(sampler)
       let next = createLadderStep(series, series.currentStep + 1)
       if (next) {
         createdSamplers.push(next.instance)
@@ -1339,7 +1348,7 @@ function processSeriesChecks(pool: OrderPool): SamplerInstance[] {
       }
     }
   }
-  return createdSamplers
+  return { createdSamplers: createdSamplers, settledSamplers: settledSamplers }
 }
 
 function stopSampler(id: string): { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } | null {
