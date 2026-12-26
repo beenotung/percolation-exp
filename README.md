@@ -258,6 +258,8 @@ The entire implementation — code, server, dashboard, README and docs — was w
 
 The measurements in the tables above are reproducible with the CLI commands in [CLI](#cli) and [Results](#results).
 
+The README was previewed while editing with [`md-live-viewer`](https://github.com/beenotung/md-live-viewer), a tool that shows a Markdown file in the browser and updates it live as you edit, highlighting what changed.
+
 ## License
 
 This project is licensed with [BSD-2-Clause](./LICENSE)
