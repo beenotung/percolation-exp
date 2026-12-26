@@ -2,8 +2,6 @@
 
 A Monte Carlo experiment measuring the **site-percolation threshold** of the 2D square lattice, delivered as a standalone CLI and as a long-lived multi-sampler web server with a dashboard.
 
-This is an experiment repository shared on GitHub, not a library: it is not published to npm (`"private": true` in `package.json`).
-
 ## The phenomenon
 
 Percolation is the study of connected clusters in random media, introduced by Broadbent and Hammersley in 1957. Each lattice site is independently occupied with probability `p`; as `p` grows, clusters merge and at a critical probability `p_c` an infinite (or top-to-bottom spanning) cluster first appears. This onset is a phase transition, and `p_c` is its critical point.
@@ -259,3 +257,14 @@ Grouped by aspect ratio `w:h`: each aspect group gets its own panel, plotting `p
 | `POST` | `/api/series` | Start a size ladder. JSON body: `start` (default 2), `pattern` (`"double"`), `tolerance` (default 0.01), `window` (default 2000, max 4096), `consecutive` (default 3), `minTrials` (default 10000), `connectivity` (4 or 8), optional `seed`. Returns `201` with `{ series, sampler, pool, scaling }`. |
 | `DELETE` | `/api/series/:id` | Stop the ladder and its active sampler (the sampler row stays with status `stopped`); pooled samples remain. Returns `{ ok, id, series, sampler, pool, scaling }`. |
 | `GET` | `/api/events` | Server-Sent Events stream: `snapshot` on connect, then `added`, `update`, `removed`, `series`, and `frame` (for optional fixed-mode samplers) events. |
+
+## License
+
+This project is licensed with [BSD-2-Clause](./LICENSE)
+
+This is free, libre, and open-source software. It comes down to four essential freedoms [[ref]](https://seirdy.one/2021/01/27/whatsapp-and-the-domestication-of-users.html#fnref:2):
+
+- The freedom to run the program as you wish, for any purpose
+- The freedom to study how the program works, and change it so it does your computing as you wish
+- The freedom to redistribute copies so you can help others
+- The freedom to distribute copies of your modified versions to others
