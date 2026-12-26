@@ -248,6 +248,16 @@ For the current step the server keeps the cumulative `std` of the pool's `f*` sa
 
 Grouped by aspect ratio `w:h`: each aspect group gets its own panel, plotting `p_c +/- stderr` against `L = sqrt(w * h)` (the geometric mean of the two sides) on a log axis, with its own dashed finite-size-scaling line and uncertainty band once it has at least 3 distinct sizes. The title labels each group, for example `aspect 1:1 (square) -> p_c(infinity) ~= 0.59275 +/- ...` or `aspect 2:1 (wide) -> ...`; the `0.59274605079` reference line appears only on the `1:1` group. The infinite-size limit is the same for every aspect ratio; the aspect ratio only changes the size of the finite-size correction (wide grids sit below the limit and tall grids above it), so each aspect-ratio group gets its own fit; the model and fit are described in the top-level [Finite-size scaling](#finite-size-scaling) section.
 
+## Credits
+
+The entire implementation — code, server, dashboard, README and docs — was written by an AI coding agent under human direction (problem framing, design decisions, review).
+
+| Agent | Model |
+|---|---|
+| OpenCode | DeepSeek V4.1 Flash 1214 |
+
+The measurements in the tables above are reproducible with the CLI commands in [CLI](#cli) and [Results](#results).
+
 ## License
 
 This project is licensed with [BSD-2-Clause](./LICENSE)
