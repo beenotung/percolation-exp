@@ -1,7 +1,7 @@
 ;(function () {
   'use strict'
 
-  let REFERENCE_PC = 0.59274621
+  let REFERENCE_PC = 0.59274605079
   let SERIES_SIZES = [16, 32, 64, 128, 256]
   let RENDER_INTERVAL_MS = 100
   let CURVE_WIDTH = 900
@@ -945,7 +945,7 @@
     context.font = '600 12px system-ui, sans-serif'
     context.textAlign = 'left'
     context.textBaseline = 'top'
-    context.fillText('p_c = ' + REFERENCE_PC.toFixed(8), referenceX + 6, top + 6)
+    context.fillText('p_c = ' + REFERENCE_PC.toFixed(11), referenceX + 6, top + 6)
 
     if (pools.size === 0) {
       context.fillStyle = '#5c6b7a'
@@ -1165,7 +1165,7 @@
       context.font = '600 11px system-ui, sans-serif'
       context.textAlign = 'left'
       context.textBaseline = 'bottom'
-      context.fillText('p_c = ' + (group.reference as number).toFixed(8), left + 6, referenceY - 3)
+      context.fillText('p_c = ' + (group.reference as number).toFixed(11), left + 6, referenceY - 3)
     }
 
     if (fit) {
@@ -1282,7 +1282,7 @@
           'L = sqrt(w\u00d7h)',
           NU + ' = 4/3',
         ]
-        if (group.reference !== null) summaryParts.push('reference ' + (group.reference as number).toFixed(8))
+        if (group.reference !== null) summaryParts.push('reference ' + (group.reference as number).toFixed(11))
         setText(panel.summary, summaryParts.join(' ' + MIDDLE_DOT + ' '))
       } else {
         setText(

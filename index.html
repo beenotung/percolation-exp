@@ -360,7 +360,7 @@
     <header class="topbar">
       <div class="title-block">
         <h1>Site percolation sampler dashboard</h1>
-        <p class="subtitle">Many Monte Carlo samplers accumulating the tipping point f* = i/n of random sequential filling on w&times;h grids. Reference p<sub>c</sub> = 0.59274621 for square, 4-neighbour grids.</p>
+        <p class="subtitle">Many Monte Carlo samplers accumulating the tipping point f* = i/n of random sequential filling on w&times;h grids. Reference p<sub>c</sub> = 0.59274605079 for square, 4-neighbour grids.</p>
       </div>
       <div class="top-controls">
         <span class="count-badge" id="count-summary">0 samplers, 0 pools</span>
@@ -501,13 +501,13 @@
       </section>
       <section class="card">
         <h2>Fill-fraction curve</h2>
-        <p class="section-note">One line per pool: empirical CDF of tipping fractions f* = i*/n (probability that a trial has tipped by fill fraction f). Sweep pools plot spanning probability against p on the same 0..1 axis; the vertical marker is p<sub>c</sub> = 0.59274621.</p>
+        <p class="section-note">One line per pool: empirical CDF of tipping fractions f* = i*/n (probability that a trial has tipped by fill fraction f). Sweep pools plot spanning probability against p on the same 0..1 axis; the vertical marker is p<sub>c</sub> = 0.59274605079.</p>
         <canvas id="curve-canvas" class="chart-canvas" width="900" height="440" aria-label="Fill-fraction curve"></canvas>
         <ul id="curve-legend" class="chart-legend"></ul>
       </section>
       <section class="card">
         <h2>Convergence of p_c(L)</h2>
-        <p class="section-note">Grouped by aspect ratio w:h. Each group plots p_c &plusmn; stderr against L = sqrt(w&times;h) on a log axis and gets its own finite-size-scaling fit p_c(L) = p_c(&infin;) + a &middot; L<sup>-1/&nu;</sup> with &nu; = 4/3 fixed once it has 3 distinct sizes. The 0.59274621 reference line appears only on the 1:1 group. Different aspect ratios converge to different crossing thresholds: wide grids (w &gt; h) tend lower and tall grids (h &gt; w) higher than the square value.</p>
+        <p class="section-note">Grouped by aspect ratio w:h. Each group plots p_c &plusmn; stderr against L = sqrt(w&times;h) on a log axis and gets its own finite-size-scaling fit p_c(L) = p_c(&infin;) + a &middot; L<sup>-1/&nu;</sup> with &nu; = 4/3 fixed once it has 3 distinct sizes. The 0.59274605079 reference line appears only on the 1:1 group. The infinite-size limit is the same for every aspect ratio; the aspect ratio only changes the size of the finite-size correction (wide grids, w &gt; h, sit below the limit and tall grids, h &gt; w, above it).</p>
         <div class="empty-state" id="convergence-empty">No pools yet. Use "+ Add sampler", "+ size series" or a size ladder to start.</div>
         <div id="convergence-groups" class="convergence-grid"></div>
       </section>

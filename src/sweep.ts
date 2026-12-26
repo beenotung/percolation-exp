@@ -6,8 +6,8 @@ let modulePath = __filename.endsWith('.ts') ? './percolation.ts' : './percolatio
 let percolation = require(modulePath) as PercolationApi
 
 let REFERENCE_PC: Record<4 | 8, number> = {
-  4: 0.59274621,
-  8: 0.4073,
+  4: 0.59274605079,
+  8: 0.40725394921,
 }
 
 let DEFAULT_SIZES = [16, 32, 64, 128, 256]
