@@ -2,6 +2,8 @@
 
 A Monte Carlo experiment measuring the **site-percolation threshold** of the 2D square lattice, delivered as a standalone CLI and as a long-lived multi-sampler web server with a dashboard.
 
+This is an experiment repository shared on GitHub, not a library: it is not published to npm (`"private": true` in `package.json`).
+
 ## The phenomenon
 
 Percolation is the study of connected clusters in random media, introduced by Broadbent and Hammersley in 1957. Each lattice site is independently occupied with probability `p`; as `p` grows, clusters merge and at a critical probability `p_c` an infinite (or top-to-bottom spanning) cluster first appears. This onset is a phase transition, and `p_c` is its critical point.

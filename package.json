@@ -1,9 +1,25 @@
 {
   "name": "percolation-exp",
   "version": "0.0.0",
+  "private": true,
   "type": "commonjs",
-  "description": "",
-  "keywords": [],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beenotung/percolation-exp.git"
+  },
+  "homepage": "https://github.com/beenotung/percolation-exp#readme",
+  "bugs": {
+    "url": "https://github.com/beenotung/percolation-exp/issues"
+  },
+  "description": "Monte Carlo measurement of the 2D square-lattice site-percolation threshold, with a multi-sampler server and dashboard",
+  "keywords": [
+    "percolation",
+    "monte-carlo",
+    "percolation-threshold",
+    "simulation",
+    "typescript"
+  ],
+  "license": "BSD-2-Clause",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -23,5 +39,10 @@
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^6.0.3"
+  },
+  "author": {
+    "name": "Beeno Tung",
+    "email": "aabbcc1241@yahoo.com.hk",
+    "url": "https://beeno-tung.surge.sh"
   }
 }

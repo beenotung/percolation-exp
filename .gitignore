@@ -10,3 +10,6 @@ dist/
 .DS_Store
 Thumbs.db
 .playwright-mcp/
+
+notepad.md
+journal.md
