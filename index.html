@@ -292,11 +292,67 @@
         align-items: center;
         gap: 0.4rem;
       }
-      .convergence-summary {
-        margin: 0.75rem 0 0;
+      .convergence-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(21rem, 1fr));
+        gap: 0.9rem;
+      }
+      .convergence-panel {
+        border: 0.0625rem solid var(--border);
+        border-radius: 0.5rem;
+        padding: 0.65rem;
+        background: #fbfcfd;
+      }
+      .convergence-panel-title {
         font-size: 0.9rem;
-        font-weight: 600;
+        font-weight: 700;
+        margin-bottom: 0.45rem;
         font-variant-numeric: tabular-nums;
+      }
+      .convergence-panel-summary {
+        margin-top: 0.4rem;
+        font-size: 0.78rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .series-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+        margin-top: 1rem;
+      }
+      .series-block {
+        border: 0.0625rem solid var(--border);
+        border-radius: 0.5rem;
+        padding: 0.75rem;
+        background: #fbfcfd;
+      }
+      .series-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.6rem;
+      }
+      .series-meta {
+        margin-top: 0.2rem;
+        font-size: 0.82rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .series-steps-wrap {
+        overflow: auto;
+        max-height: 24rem;
+        border: 0.0625rem solid var(--border);
+        border-radius: 0.4rem;
+        background: #ffffff;
+      }
+      #ladder-form {
+        margin-bottom: 0.75rem;
+      }
+      #ladder-form input[type='number'] {
+        width: 6rem;
       }
     </style>
   </head>
@@ -407,6 +463,42 @@
           </table>
         </div>
       </section>
+      <section class="card" id="ladder-card">
+        <h2>Size ladder</h2>
+        <p class="section-note">Walks sizes by doubling: start&times;start, start&times;2&middot;start, 2&middot;start&times;start, then the 2&middot;start square and so on (2&times;2, 2&times;4, 4&times;2, 4&times;4, 4&times;8, 8&times;4, 8&times;8, ...). A step settles when |std_window - std_cumulative| / std_cumulative stays below the tolerance for K consecutive checks after minTrials trials; its sampler then stops (samples stay in the pool) and the next size starts. The convergence panel groups pools by aspect ratio (w:h), and each group gets its own finite-size-scaling fit; the limit is the same for every aspect ratio, only the finite-size correction differs.</p>
+        <form id="ladder-form" class="add-form">
+          <label>Start side
+            <input id="ladder-start" type="number" min="2" max="256" step="1" value="2" />
+          </label>
+          <label>Tolerance
+            <input id="ladder-tolerance" type="number" min="0.0001" max="1" step="any" value="0.01" />
+          </label>
+          <label>Window M
+            <input id="ladder-window" type="number" min="2" max="4096" step="1" value="2000" />
+          </label>
+          <label>Consecutive K
+            <input id="ladder-consecutive" type="number" min="1" max="100" step="1" value="3" />
+          </label>
+          <label>Min trials
+            <input id="ladder-min-trials" type="number" min="1" step="1" value="10000" />
+          </label>
+          <label>Connectivity
+            <select id="ladder-connectivity">
+              <option value="4" selected>4-neighbour</option>
+              <option value="8">8-neighbour</option>
+            </select>
+          </label>
+          <label>Seed
+            <input id="ladder-seed" type="number" step="1" placeholder="auto" />
+          </label>
+          <div class="form-actions">
+            <button type="submit" id="start-ladder-button" class="primary">Start size ladder</button>
+            <span class="form-message" id="ladder-message"></span>
+          </div>
+        </form>
+        <div class="empty-state" id="series-empty">No ladders yet. Start one to walk sizes by doubling until each size's std stabilises.</div>
+        <div id="series-list" class="series-list"></div>
+      </section>
       <section class="card">
         <h2>Fill-fraction curve</h2>
         <p class="section-note">One line per pool: empirical CDF of tipping fractions f* = i*/n (probability that a trial has tipped by fill fraction f). Sweep pools plot spanning probability against p on the same 0..1 axis; the vertical marker is p<sub>c</sub> = 0.59274621.</p>
@@ -415,9 +507,9 @@
       </section>
       <section class="card">
         <h2>Convergence of p_c(L)</h2>
-        <p class="section-note">One point per square pool: p_c &plusmn; stderr versus grid side L on a log axis. Dashed line: finite-size-scaling fit p_c(L) = p_c(&infin;) + a &middot; L<sup>-1/&nu;</sup> with &nu; = 4/3 fixed. Non-square pools are ignored. Needs at least 3 distinct square sizes.</p>
-        <canvas id="convergence-canvas" class="chart-canvas" width="900" height="380" aria-label="Convergence plot"></canvas>
-        <p id="convergence-summary" class="convergence-summary">need 3 sizes</p>
+        <p class="section-note">Grouped by aspect ratio w:h. Each group plots p_c &plusmn; stderr against L = sqrt(w&times;h) on a log axis and gets its own finite-size-scaling fit p_c(L) = p_c(&infin;) + a &middot; L<sup>-1/&nu;</sup> with &nu; = 4/3 fixed once it has 3 distinct sizes. The 0.59274621 reference line appears only on the 1:1 group. Different aspect ratios converge to different crossing thresholds: wide grids (w &gt; h) tend lower and tall grids (h &gt; w) higher than the square value.</p>
+        <div class="empty-state" id="convergence-empty">No pools yet. Use "+ Add sampler", "+ size series" or a size ladder to start.</div>
+        <div id="convergence-groups" class="convergence-grid"></div>
       </section>
     </main>
     <script src="dist/percolation.js"></script>

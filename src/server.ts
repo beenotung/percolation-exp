@@ -13,12 +13,14 @@ let DEFAULT_PORT = 3000
 let REQUIRED_SQUARE_SIZES = 3
 let NU = 4 / 3
 let FSS_EXPONENT = -1 / NU
+let SQUARE_PC = 0.59274621
 let MIN_SIDE = 2
 let MAX_SIDE = 256
 let MAX_SWEEP_POINTS = 200
 let CDF_P_MIN = 0.25
 let CDF_P_MAX = 0.8
 let CDF_P_STEP = 0.02
+let WINDOW_BUFFER_CAPACITY = 4096
 let POOL_COLORS = [
   '#4263eb',
   '#0ca678',
@@ -66,6 +68,9 @@ type OrderPool = {
   minBin: number
   maxBin: number
   histogram: Int32Array
+  recent: Float64Array
+  recentCount: number
+  recentWrite: number
   cdfTargets: SweepCell[]
   curve: ProbabilitySample[]
   stats: PoolStats
@@ -114,14 +119,40 @@ type SamplerInstance = {
   resumeCount: number
   worker: import('node:worker_threads').Worker | null
   poolKey: string | null
+  seriesId: string | null
   frame: FixedFrame | null
   frozen: FrozenStats | null
 }
 
+type SeriesStep = {
+  index: number
+  width: number
+  height: number
+  samplerId: string
+  state: SeriesStepState
+  trialsDone: number
+  std: number | null
+  windowStd: number | null
+  relativeDiff: number | null
+  checks: number
+  trend: SeriesTrendPoint[]
+}
+
+type SeriesInstance = {
+  id: string
+  status: SeriesStatus
+  config: SeriesConfig
+  steps: SeriesStep[]
+  currentStep: number
+  createdAt: number
+}
+
 let samplers = new Map<string, SamplerInstance>()
 let pools = new Map<string, Pool>()
+let seriesMap = new Map<string, SeriesInstance>()
 let sseClients = new Set<import('node:http').ServerResponse>()
 let nextIdNumber = 1
+let nextSeriesNumber = 1
 let nextSeedCounter = 1
 let sseHeartbeat: NodeJS.Timeout | null = null
 
@@ -184,6 +215,9 @@ function createPool(params: SamplerParams): Pool {
       minBin: -1,
       maxBin: -1,
       histogram: new Int32Array(n + 1),
+      recent: new Float64Array(WINDOW_BUFFER_CAPACITY),
+      recentCount: 0,
+      recentWrite: 0,
       cdfTargets: cdfTargets,
       curve: cdfTargets.map(function (target) {
         return { p: target.p, probability: 0 }
@@ -342,6 +376,9 @@ function addOrderSamples(pool: OrderPool, samples: Float64Array): void {
     pool.histogram[bin]++
     if (pool.minBin < 0 || bin < pool.minBin) pool.minBin = bin
     if (bin > pool.maxBin) pool.maxBin = bin
+    pool.recent[pool.recentWrite] = value
+    pool.recentWrite = (pool.recentWrite + 1) % pool.recent.length
+    if (pool.recentCount < pool.recent.length) pool.recentCount++
   }
   pool.trialsDone = pool.trials
   pool.stats = computeOrderStats(pool)
@@ -453,15 +490,46 @@ function hasCrossingBracket(curve: ProbabilitySample[]): boolean {
   return false
 }
 
+type ScalingEntry = {
+  pool: Pool
+  included: boolean
+  reason: string | null
+  L: number
+}
+
+type ScalingGroupBuilder = {
+  aspect: string
+  aspectValue: number
+  orientation: 'square' | 'wide' | 'tall'
+  entries: ScalingEntry[]
+}
+
+function aspectFor(
+  width: number,
+  height: number,
+): { aspect: string; aspectValue: number; orientation: 'square' | 'wide' | 'tall' } {
+  let left = width
+  let right = height
+  while (right !== 0) {
+    let remainder = left % right
+    left = right
+    right = remainder
+  }
+  let divisor = left
+  return {
+    aspect: width / divisor + ':' + height / divisor,
+    aspectValue: width / height,
+    orientation: width === height ? 'square' : width > height ? 'wide' : 'tall',
+  }
+}
+
 function computeScaling(): ScalingResult {
-  let points: ScalingPoint[] = []
-  let includedPools: Pool[] = []
+  let groupMap = new Map<string, ScalingGroupBuilder>()
   for (let pool of pools.values()) {
+    let info = aspectFor(pool.width, pool.height)
     let included = false
     let reason: string | null = null
-    if (pool.width !== pool.height) {
-      reason = 'non-square (width != height)'
-    } else if (pool.trialsDone < 2) {
+    if (pool.trialsDone < 2) {
       reason = 'not enough trials'
     } else if (pool.pc === null || pool.pcError === null) {
       reason = 'no estimate yet'
@@ -472,92 +540,146 @@ function computeScaling(): ScalingResult {
     } else {
       included = true
     }
-    points.push({
-      pool_key: pool.key,
-      color: pool.color,
-      mode: pool.mode,
-      width: pool.width,
-      height: pool.height,
-      trials_done: pool.trialsDone,
-      pc: pool.pc,
-      pc_error: pool.pcError,
+    let group = groupMap.get(info.aspect)
+    if (!group) {
+      group = {
+        aspect: info.aspect,
+        aspectValue: info.aspectValue,
+        orientation: info.orientation,
+        entries: [],
+      }
+      groupMap.set(info.aspect, group)
+    }
+    group.entries.push({
+      pool: pool,
       included: included,
       reason: reason,
+      L: Math.sqrt(pool.width * pool.height),
     })
-    if (included) includedPools.push(pool)
   }
 
-  let distinctSizes = new Set(
-    includedPools.map(function (pool) {
-      return pool.width
-    }),
-  ).size
-  if (distinctSizes < REQUIRED_SQUARE_SIZES) {
-    return {
-      status: 'need 3 sizes',
-      message: 'need 3 sizes (have ' + distinctSizes + ')',
-      distinct_square_sizes: distinctSizes,
+  let builders = Array.from(groupMap.values()).sort(function (left, right) {
+    return right.aspectValue - left.aspectValue
+  })
+  let groups: ScalingGroup[] = []
+  for (let builderIndex = 0; builderIndex < builders.length; builderIndex++) {
+    let builder = builders[builderIndex]
+    let points: ScalingPoint[] = []
+    let includedEntries: ScalingEntry[] = []
+    for (let index = 0; index < builder.entries.length; index++) {
+      let entry = builder.entries[index]
+      let pool = entry.pool
+      points.push({
+        pool_key: pool.key,
+        color: pool.color,
+        mode: pool.mode,
+        width: pool.width,
+        height: pool.height,
+        aspect: builder.aspect,
+        L: entry.L,
+        trials_done: pool.trialsDone,
+        pc: pool.pc,
+        pc_error: pool.pcError,
+        included: entry.included,
+        reason: entry.reason,
+      })
+      if (entry.included && pool.pc !== null && pool.pcError !== null) {
+        includedEntries.push(entry)
+      }
+    }
+    let sizeSet = new Set<number>()
+    for (let index = 0; index < includedEntries.length; index++) {
+      sizeSet.add(Math.round(includedEntries[index].L * 1e6) / 1e6)
+    }
+    let distinctSizes = sizeSet.size
+    let reference = builder.aspect === '1:1' ? SQUARE_PC : null
+    if (distinctSizes < REQUIRED_SQUARE_SIZES) {
+      groups.push({
+        aspect: builder.aspect,
+        aspect_value: builder.aspectValue,
+        orientation: builder.orientation,
+        reference: reference,
+        status: 'need 3 sizes',
+        message: 'need 3 sizes (have ' + distinctSizes + ')',
+        distinct_sizes: distinctSizes,
+        required_sizes: REQUIRED_SQUARE_SIZES,
+        nu: NU,
+        exponent: FSS_EXPONENT,
+        L_definition: 'sqrt(width*height)',
+        pools: points,
+        fit: null,
+      })
+      continue
+    }
+
+    let count = includedEntries.length
+    let xs: number[] = []
+    let ys: number[] = []
+    let sumX = 0
+    let sumY = 0
+    let sumXX = 0
+    let sumXY = 0
+    for (let index = 0; index < count; index++) {
+      let entry = includedEntries[index]
+      let x = Math.pow(entry.L, FSS_EXPONENT)
+      let y = entry.pool.pc as number
+      xs.push(x)
+      ys.push(y)
+      sumX += x
+      sumY += y
+      sumXX += x * x
+      sumXY += x * y
+    }
+    let denominator = count * sumXX - sumX * sumX
+    let slope = denominator !== 0 ? (count * sumXY - sumX * sumY) / denominator : NaN
+    let intercept = (sumY - slope * sumX) / count
+    let residuals: ScalingResidual[] = []
+    let sumSquares = 0
+    for (let index = 0; index < count; index++) {
+      let entry = includedEntries[index]
+      let fitted = intercept + slope * xs[index]
+      let residual = ys[index] - fitted
+      sumSquares += residual * residual
+      residuals.push({
+        pool_key: entry.pool.key,
+        size: entry.L,
+        width: entry.pool.width,
+        height: entry.pool.height,
+        residual: residual,
+      })
+    }
+    let residualRms = Math.sqrt(sumSquares / count)
+    let sigmaSquared = count > 2 ? sumSquares / (count - 2) : 0
+    let interceptError = denominator !== 0 ? Math.sqrt((sigmaSquared * sumXX) / denominator) : NaN
+    groups.push({
+      aspect: builder.aspect,
+      aspect_value: builder.aspectValue,
+      orientation: builder.orientation,
+      reference: reference,
+      status: 'ok',
+      message: 'ok',
+      distinct_sizes: distinctSizes,
       required_sizes: REQUIRED_SQUARE_SIZES,
       nu: NU,
       exponent: FSS_EXPONENT,
+      L_definition: 'sqrt(width*height)',
       pools: points,
-      fit: null,
-    }
-  }
-
-  let count = includedPools.length
-  let xs: number[] = []
-  let ys: number[] = []
-  let sumX = 0
-  let sumY = 0
-  let sumXX = 0
-  let sumXY = 0
-  for (let index = 0; index < count; index++) {
-    let pool = includedPools[index]
-    let x = Math.pow(pool.width, FSS_EXPONENT)
-    let y = pool.pc as number
-    xs.push(x)
-    ys.push(y)
-    sumX += x
-    sumY += y
-    sumXX += x * x
-    sumXY += x * y
-  }
-  let denominator = count * sumXX - sumX * sumX
-  let slope = denominator !== 0 ? (count * sumXY - sumX * sumY) / denominator : NaN
-  let intercept = (sumY - slope * sumX) / count
-  let residuals: ScalingResidual[] = []
-  let sumSquares = 0
-  for (let index = 0; index < count; index++) {
-    let pool = includedPools[index]
-    let fitted = intercept + slope * xs[index]
-    let residual = ys[index] - fitted
-    sumSquares += residual * residual
-    residuals.push({
-      pool_key: pool.key,
-      size: pool.width,
-      residual: residual,
+      fit: {
+        pc_infinity: intercept,
+        pc_infinity_error: finiteOrNull(interceptError) === null ? 0 : interceptError,
+        slope: slope,
+        residual_rms: residualRms,
+        points_used: count,
+        residuals: residuals,
+      },
     })
   }
-  let residualRms = Math.sqrt(sumSquares / count)
-  let sigmaSquared = count > 2 ? sumSquares / (count - 2) : 0
-  let interceptError = denominator !== 0 ? Math.sqrt((sigmaSquared * sumXX) / denominator) : NaN
   return {
-    status: 'ok',
-    message: 'ok',
-    distinct_square_sizes: distinctSizes,
-    required_sizes: REQUIRED_SQUARE_SIZES,
     nu: NU,
     exponent: FSS_EXPONENT,
-    pools: points,
-    fit: {
-      pc_infinity: intercept,
-      pc_infinity_error: finiteOrNull(interceptError) === null ? 0 : interceptError,
-      slope: slope,
-      residual_rms: residualRms,
-      points_used: count,
-      residuals: residuals,
-    },
+    required_sizes: REQUIRED_SQUARE_SIZES,
+    L_definition: 'sqrt(width*height)',
+    groups: groups,
   }
 }
 
@@ -578,6 +700,7 @@ function snapshotPayload(): unknown {
     samplers: Array.from(samplers.values()).map(summarizeSampler),
     pools: Array.from(pools.values()).map(summarizePool),
     scaling: computeScaling(),
+    series: summarizeAllSeries(),
   }
 }
 
@@ -587,6 +710,7 @@ function broadcastUpdate(sampler: SamplerInstance): void {
     sampler: summarizeSampler(sampler),
     pool: pool ? summarizePool(pool) : null,
     scaling: computeScaling(),
+    series: summarizeAllSeries(),
   })
 }
 
@@ -641,6 +765,18 @@ function markDone(sampler: SamplerInstance, pool: Pool | null): void {
   broadcastUpdate(sampler)
 }
 
+function freezeAndStop(sampler: SamplerInstance, status: SamplerStatus): void {
+  if (sampler.status !== 'running') return
+  finishRunningSegment(sampler)
+  let pool = sampler.poolKey ? pools.get(sampler.poolKey) : undefined
+  sampler.frozen = {
+    pc: pool ? pool.pc : null,
+    pcError: pool ? pool.pcError : null,
+  }
+  sampler.status = status
+  stopWorker(sampler)
+}
+
 function handleWorkerMessage(
   sampler: SamplerInstance,
   worker: import('node:worker_threads').Worker,
@@ -671,7 +807,17 @@ function handleWorkerMessage(
       markDone(sampler, pool)
       return
     }
+    let createdSamplers = processSeriesChecks(pool)
     broadcastUpdate(sampler)
+    for (let index = 0; index < createdSamplers.length; index++) {
+      let created = createdSamplers[index]
+      broadcast('added', {
+        sampler: summarizeSampler(created),
+        pool: created.poolKey ? summarizePool(pools.get(created.poolKey) as Pool) : null,
+        scaling: computeScaling(),
+        series: summarizeAllSeries(),
+      })
+    }
     return
   }
 
@@ -838,8 +984,42 @@ function parseSamplerParams(body: any): SamplerParams {
   }
 }
 
-function createSampler(body: any): { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } {
-  let params = parseSamplerParams(body)
+function summarizeSeries(series: SeriesInstance): SeriesSummary {
+  return {
+    id: series.id,
+    status: series.status,
+    config: series.config,
+    current_step: series.currentStep,
+    steps: series.steps.map(function (step) {
+      return {
+        index: step.index,
+        width: step.width,
+        height: step.height,
+        sampler_id: step.samplerId,
+        state: step.state,
+        trials_done: step.trialsDone,
+        std: step.std,
+        window_std: step.windowStd,
+        relative_diff: step.relativeDiff,
+        checks: step.checks,
+        required_checks: series.config.consecutive,
+        window: series.config.window,
+        tolerance: series.config.tolerance,
+        min_trials: series.config.minTrials,
+        trend: step.trend.slice(),
+      }
+    }),
+  }
+}
+
+function summarizeAllSeries(): SeriesSummary[] {
+  return Array.from(seriesMap.values()).map(summarizeSeries)
+}
+
+function startSampler(
+  params: SamplerParams,
+  seriesId: string | null,
+): { instance: SamplerInstance; pool: Pool | null; result: { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } } {
   let id = 's' + nextIdNumber++
   let pool = getOrCreatePool(params)
   if (pool) pool.samplerIds.push(id)
@@ -857,6 +1037,7 @@ function createSampler(body: any): { sampler: SamplerSummary; pool: PoolSummary 
     resumeCount: 0,
     worker: null,
     poolKey: pool ? pool.key : null,
+    seriesId: seriesId,
     frame: null,
     frozen: null,
   }
@@ -867,8 +1048,298 @@ function createSampler(body: any): { sampler: SamplerSummary; pool: PoolSummary 
     pool: pool ? summarizePool(pool) : null,
     scaling: computeScaling(),
   }
-  broadcast('added', result)
+  return { instance: sampler, pool: pool, result: result }
+}
+
+function createSampler(body: any): { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } {
+  let params = parseSamplerParams(body)
+  let started = startSampler(params, null)
+  let result = {
+    sampler: started.result.sampler,
+    pool: started.result.pool,
+    scaling: started.result.scaling,
+  }
+  broadcast('added', {
+    sampler: result.sampler,
+    pool: result.pool,
+    scaling: result.scaling,
+    series: summarizeAllSeries(),
+  })
   return result
+}
+
+function parseSeriesConfig(body: any): SeriesConfig {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new Error('Request body must be a JSON object')
+  }
+  let start = body.start === undefined ? 2 : Number(body.start)
+  if (!Number.isInteger(start) || start < 2 || start > MAX_SIDE) {
+    throw new Error('start must be an integer between 2 and ' + MAX_SIDE)
+  }
+  let pattern = body.pattern === undefined ? 'double' : body.pattern
+  if (pattern !== 'double') {
+    throw new Error("pattern must be 'double'")
+  }
+  let tolerance = body.tolerance === undefined ? 0.01 : Number(body.tolerance)
+  if (!Number.isFinite(tolerance) || !(tolerance > 0) || tolerance > 1) {
+    throw new Error('tolerance must be a number in (0, 1]')
+  }
+  let window = body.window === undefined ? 2000 : Number(body.window)
+  if (!Number.isInteger(window) || window < 2 || window > WINDOW_BUFFER_CAPACITY) {
+    throw new Error('window must be an integer between 2 and ' + WINDOW_BUFFER_CAPACITY)
+  }
+  let consecutive = body.consecutive === undefined ? 3 : Number(body.consecutive)
+  if (!Number.isInteger(consecutive) || consecutive < 1 || consecutive > 100) {
+    throw new Error('consecutive must be an integer between 1 and 100')
+  }
+  let minTrials = body.minTrials === undefined ? 10000 : Number(body.minTrials)
+  if (!Number.isInteger(minTrials) || minTrials < 1) {
+    throw new Error('minTrials must be a positive integer')
+  }
+  let connectivityInput = body.connectivity === undefined ? 4 : Number(body.connectivity)
+  if (connectivityInput !== 4 && connectivityInput !== 8) {
+    throw new Error('connectivity must be 4 or 8')
+  }
+  let seedInput = body.seed
+  let seed: number
+  if (seedInput === undefined || seedInput === null || seedInput === '') {
+    seed =
+      ((Math.floor(Math.random() * 0x7fffffff) + Math.imul(nextSeedCounter++, 2654435761)) >>> 0) %
+      2147483647
+  } else {
+    seed = Number(seedInput)
+    if (!Number.isFinite(seed) || !Number.isInteger(seed)) {
+      throw new Error('seed must be an integer')
+    }
+    seed = seed >>> 0
+  }
+  return {
+    start: start,
+    pattern: 'double',
+    tolerance: tolerance,
+    window: window,
+    consecutive: consecutive,
+    minTrials: minTrials,
+    connectivity: connectivityInput as 4 | 8,
+    seed: seed,
+  }
+}
+
+// Ladder order for start = 2: 2x2, 2x4, 4x2, 4x4, 4x8, 8x4, 8x8, ...
+function ladderDimensions(start: number, stepIndex: number): { width: number; height: number } {
+  let cycle = Math.floor(stepIndex / 3)
+  let base = start * Math.pow(2, cycle)
+  let within = stepIndex % 3
+  if (within === 0) return { width: base, height: base }
+  if (within === 1) return { width: base, height: base * 2 }
+  return { width: base * 2, height: base }
+}
+
+function createLadderStep(
+  series: SeriesInstance,
+  stepIndex: number,
+): { step: SeriesStep; instance: SamplerInstance; pool: Pool | null; result: { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } } | null {
+  let dimensions = ladderDimensions(series.config.start, stepIndex)
+  if (dimensions.width > MAX_SIDE || dimensions.height > MAX_SIDE) return null
+  let seed =
+    ((series.config.seed >>> 0) + Math.imul(stepIndex + 1, 0x9e3779b1)) >>> 0
+  let params: SamplerParams = {
+    mode: 'order',
+    width: dimensions.width,
+    height: dimensions.height,
+    connectivity: series.config.connectivity,
+    seed: seed,
+    trialsCap: 0,
+    pMin: 0.45,
+    pMax: 0.72,
+    pStep: 0.02,
+  }
+  let step: SeriesStep = {
+    index: stepIndex,
+    width: dimensions.width,
+    height: dimensions.height,
+    samplerId: '',
+    state: 'running',
+    trialsDone: 0,
+    std: null,
+    windowStd: null,
+    relativeDiff: null,
+    checks: 0,
+    trend: [],
+  }
+  series.steps.push(step)
+  series.currentStep = stepIndex
+  let started = startSampler(params, series.id)
+  step.samplerId = started.instance.id
+  return {
+    step: step,
+    instance: started.instance,
+    pool: started.pool,
+    result: {
+      sampler: summarizeSampler(started.instance),
+      pool: started.pool ? summarizePool(started.pool) : null,
+      scaling: computeScaling(),
+    },
+  }
+}
+
+function createSeries(body: any): {
+  series: SeriesSummary
+  sampler: SamplerSummary
+  pool: PoolSummary | null
+  scaling: ScalingResult
+} {
+  let config = parseSeriesConfig(body)
+  let series: SeriesInstance = {
+    id: 'g' + nextSeriesNumber++,
+    status: 'running',
+    config: config,
+    steps: [],
+    currentStep: 0,
+    createdAt: Date.now(),
+  }
+  let first = createLadderStep(series, 0)
+  if (!first) throw new Error('Could not create ladder step for start ' + config.start)
+  seriesMap.set(series.id, series)
+  let payload = {
+    sampler: summarizeSampler(first.instance),
+    pool: first.pool ? summarizePool(first.pool) : null,
+    scaling: computeScaling(),
+    series: summarizeAllSeries(),
+  }
+  broadcast('added', payload)
+  return {
+    series: summarizeSeries(series),
+    sampler: payload.sampler,
+    pool: payload.pool,
+    scaling: payload.scaling,
+  }
+}
+
+function deleteSeries(id: string): {
+  id: string
+  series: SeriesSummary
+  sampler: SamplerSummary | null
+  pool: PoolSummary | null
+  scaling: ScalingResult
+} | null {
+  let series = seriesMap.get(id)
+  if (!series) return null
+  let activeStep = series.steps[series.currentStep]
+  let activeSampler = activeStep ? samplers.get(activeStep.samplerId) : undefined
+  if (series.status === 'running') {
+    series.status = 'stopped'
+    if (activeStep && activeStep.state === 'running') activeStep.state = 'stopped'
+    if (activeSampler && activeSampler.status === 'running') {
+      freezeAndStop(activeSampler, 'stopped')
+      if (activeStep) {
+        activeStep.trialsDone = activeSampler.trialsDone
+      }
+    }
+  }
+  let pool = activeSampler && activeSampler.poolKey ? pools.get(activeSampler.poolKey) : undefined
+  let result = {
+    id: id,
+    series: summarizeSeries(series),
+    sampler: activeSampler ? summarizeSampler(activeSampler) : null,
+    pool: pool ? summarizePool(pool) : null,
+    scaling: computeScaling(),
+  }
+  broadcast('series', {
+    series: summarizeAllSeries(),
+    sampler: result.sampler,
+    pool: result.pool,
+    scaling: result.scaling,
+  })
+  return result
+}
+
+function computeWindowStd(pool: OrderPool, windowSize: number): number | null {
+  let take = Math.min(windowSize, pool.recentCount)
+  if (take < 2) return null
+  let capacity = pool.recent.length
+  let mean = 0
+  let m2 = 0
+  for (let offset = 0; offset < take; offset++) {
+    let index = pool.recentWrite - 1 - offset
+    if (index < 0) index += capacity
+    let value = pool.recent[index]
+    let delta = value - mean
+    mean += delta / (offset + 1)
+    m2 += delta * (value - mean)
+  }
+  return Math.sqrt(Math.max(0, m2 / (take - 1)))
+}
+
+function markSeriesStoppedForSampler(sampler: SamplerInstance): void {
+  if (!sampler.seriesId) return
+  let series = seriesMap.get(sampler.seriesId)
+  if (!series || series.status !== 'running') return
+  series.status = 'stopped'
+  let step = series.steps[series.currentStep]
+  if (step && step.samplerId === sampler.id && step.state === 'running') {
+    step.state = 'stopped'
+    step.trialsDone = sampler.trialsDone
+  }
+}
+
+function processSeriesChecks(pool: OrderPool): SamplerInstance[] {
+  let createdSamplers: SamplerInstance[] = []
+  for (let series of seriesMap.values()) {
+    if (series.status !== 'running') continue
+    let step = series.steps[series.currentStep]
+    if (!step) continue
+    let sampler = samplers.get(step.samplerId)
+    if (!sampler || sampler.status !== 'running') {
+      series.status = 'stopped'
+      step.state = 'stopped'
+      continue
+    }
+    if (sampler.poolKey !== pool.key) continue
+    let config = series.config
+    let trials = pool.trials
+    let cumulativeStd = pool.stats.std
+    step.trialsDone = trials
+    step.std = cumulativeStd
+    if (trials < config.minTrials) {
+      step.checks = 0
+      step.windowStd = null
+      step.relativeDiff = null
+      continue
+    }
+    let windowStd = computeWindowStd(pool, config.window)
+    if (windowStd === null || cumulativeStd === null) continue
+    let relativeDiff: number
+    if (cumulativeStd > 0) {
+      relativeDiff = Math.abs(windowStd - cumulativeStd) / cumulativeStd
+    } else {
+      relativeDiff = windowStd === 0 ? 0 : Infinity
+    }
+    step.windowStd = finiteOrNull(windowStd)
+    step.relativeDiff = finiteOrNull(relativeDiff)
+    step.trend.push({ trials: trials, std: cumulativeStd })
+    if (step.trend.length > 60) step.trend.shift()
+    if (relativeDiff < config.tolerance) {
+      step.checks++
+    } else {
+      step.checks = 0
+    }
+    if (step.checks >= config.consecutive) {
+      step.state = 'stable'
+      step.trialsDone = trials
+      step.std = cumulativeStd
+      step.windowStd = finiteOrNull(windowStd)
+      step.relativeDiff = finiteOrNull(relativeDiff)
+      freezeAndStop(sampler, 'stopped')
+      let next = createLadderStep(series, series.currentStep + 1)
+      if (next) {
+        createdSamplers.push(next.instance)
+      } else {
+        series.status = 'completed'
+      }
+    }
+  }
+  return createdSamplers
 }
 
 function stopSampler(id: string): { sampler: SamplerSummary; pool: PoolSummary | null; scaling: ScalingResult } | null {
@@ -877,18 +1348,14 @@ function stopSampler(id: string): { sampler: SamplerSummary; pool: PoolSummary |
   if (sampler.status !== 'running') {
     throw new Error('Sampler ' + id + ' is not running (status: ' + sampler.status + ')')
   }
-  finishRunningSegment(sampler)
+  markSeriesStoppedForSampler(sampler)
+  freezeAndStop(sampler, 'stopped')
   let pool = sampler.poolKey ? pools.get(sampler.poolKey) : undefined
-  sampler.frozen = {
-    pc: pool ? pool.pc : null,
-    pcError: pool ? pool.pcError : null,
-  }
-  sampler.status = 'stopped'
-  stopWorker(sampler)
   let result = {
     sampler: summarizeSampler(sampler),
     pool: pool ? summarizePool(pool) : null,
     scaling: computeScaling(),
+    series: summarizeAllSeries(),
   }
   broadcast('update', result)
   return result
@@ -907,6 +1374,7 @@ function resumeSampler(id: string): { sampler: SamplerSummary; pool: PoolSummary
     sampler: summarizeSampler(sampler),
     pool: pool ? summarizePool(pool) : null,
     scaling: computeScaling(),
+    series: summarizeAllSeries(),
   }
   broadcast('update', result)
   return result
@@ -915,6 +1383,7 @@ function resumeSampler(id: string): { sampler: SamplerSummary; pool: PoolSummary
 function removeSampler(id: string): { id: string; pool: PoolSummary | null; scaling: ScalingResult } | null {
   let sampler = samplers.get(id)
   if (!sampler) return null
+  markSeriesStoppedForSampler(sampler)
   if (sampler.worker) {
     stopWorker(sampler)
   }
@@ -933,7 +1402,12 @@ function removeSampler(id: string): { id: string; pool: PoolSummary | null; scal
     pool: pool ? summarizePool(pool) : null,
     scaling: computeScaling(),
   }
-  broadcast('removed', result)
+  broadcast('removed', {
+    id: result.id,
+    pool: result.pool,
+    scaling: result.scaling,
+    series: summarizeAllSeries(),
+  })
   return result
 }
 
@@ -1066,6 +1540,40 @@ async function handleRequest(request: import('node:http').IncomingMessage, respo
     } catch (error) {
       sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
     }
+    return
+  }
+
+  if (method === 'GET' && pathname === '/api/series') {
+    sendJson(response, 200, { series: summarizeAllSeries() })
+    return
+  }
+
+  if (method === 'POST' && pathname === '/api/series') {
+    try {
+      let body = await readJsonBody(request)
+      let result = createSeries(body)
+      sendJson(response, 201, result)
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
+    }
+    return
+  }
+
+  let seriesRoute = pathname.match(/^\/api\/series\/([^/]+)$/)
+  if (method === 'DELETE' && seriesRoute) {
+    let result = deleteSeries(seriesRoute[1])
+    if (!result) {
+      sendJson(response, 404, { error: 'Series not found: ' + seriesRoute[1] })
+      return
+    }
+    sendJson(response, 200, {
+      ok: true,
+      id: result.id,
+      series: result.series,
+      sampler: result.sampler,
+      pool: result.pool,
+      scaling: result.scaling,
+    })
     return
   }
 

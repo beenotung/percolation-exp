@@ -174,6 +174,8 @@ type ScalingPoint = {
   mode: SamplerMode
   width: number
   height: number
+  aspect: string
+  L: number
   trials_done: number
   pc: number | null
   pc_error: number | null
@@ -184,6 +186,8 @@ type ScalingPoint = {
 type ScalingResidual = {
   pool_key: string
   size: number
+  width: number
+  height: number
   residual: number
 }
 
@@ -196,13 +200,72 @@ type ScalingFit = {
   residuals: ScalingResidual[]
 }
 
-type ScalingResult = {
+type ScalingGroup = {
+  aspect: string
+  aspect_value: number
+  orientation: 'square' | 'wide' | 'tall'
+  reference: number | null
   status: 'ok' | 'need 3 sizes'
   message: string
-  distinct_square_sizes: number
+  distinct_sizes: number
   required_sizes: number
   nu: number
   exponent: number
+  L_definition: string
   pools: ScalingPoint[]
   fit: ScalingFit | null
+}
+
+type ScalingResult = {
+  nu: number
+  exponent: number
+  required_sizes: number
+  L_definition: string
+  groups: ScalingGroup[]
+}
+
+type SeriesStepState = 'running' | 'stable' | 'stopped' | 'error'
+
+type SeriesStatus = 'running' | 'stopped' | 'completed'
+
+type SeriesConfig = {
+  start: number
+  pattern: 'double'
+  tolerance: number
+  window: number
+  consecutive: number
+  minTrials: number
+  connectivity: 4 | 8
+  seed: number
+}
+
+type SeriesTrendPoint = {
+  trials: number
+  std: number
+}
+
+type SeriesStepSummary = {
+  index: number
+  width: number
+  height: number
+  sampler_id: string
+  state: SeriesStepState
+  trials_done: number
+  std: number | null
+  window_std: number | null
+  relative_diff: number | null
+  checks: number
+  required_checks: number
+  window: number
+  tolerance: number
+  min_trials: number
+  trend: SeriesTrendPoint[]
+}
+
+type SeriesSummary = {
+  id: string
+  status: SeriesStatus
+  config: SeriesConfig
+  current_step: number
+  steps: SeriesStepSummary[]
 }
