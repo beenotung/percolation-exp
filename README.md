@@ -88,7 +88,7 @@ In the default `order` method a trial works on `n = width * height` cells: draw 
 
 The mean of `f*` over trials is the threshold estimate `p_c` at that size, with standard error `stderr = sd / sqrt(trials)`. A single trial already gives a threshold value, so the order estimate converges much faster than estimating a spanning probability from independent Bernoulli fills. In the large-`n` limit this fixed-count ensemble has the same threshold as independent Bernoulli site percolation with `p = i / n`; the Bernoulli method is kept as `--method bernoulli` and as the optional `sweep` sampler mode.
 
-The distribution of `f*` is stored per pool together with a histogram whose cumulative distribution is the fill-fraction curve `P(f* <= f)`:
+For order pools, the distribution of `f*` is stored per pool together with a histogram whose cumulative distribution is the fill-fraction curve `P(f* <= f)` (sweep pools return `stats: null` and store the spanning-probability curve instead); the `stats` object keys returned by `/api/pools` are:
 
 | field | meaning |
 |---|---|
@@ -109,17 +109,21 @@ The `std` shrinks as `L^(-1/nu)` (for 4-neighbour square grids roughly by `0.6` 
 The core module `src/percolation.ts` provides:
 
 - `mulberry32`: deterministic PRNG.
+- `seedForPoint`: derives the per-`p` PRNG seed from a base seed and `p`.
 - `makeGrid`: fills a `width x height` grid with independent occupation probability `p`.
 - `findSpanning`: BFS flood fill returning `{ spans, cluster }`.
-- `estimatePc`: Bernoulli sweep with 0.5-crossing interpolation and binomial crossing uncertainty.
+- `spanProbability`: Bernoulli spanning probability at a single `p`.
+- `crossingP`: interpolated `p` where a curve crosses `0.5`.
+- `crossingUncertainty`: binomial standard error of the interpolated `0.5` crossing (with Laplace smoothing at 0/1 endpoints).
+- `estimatePc`: Bernoulli sweep over a `p` grid, returning `{ pc, curve }` with `pc` from `crossingP`.
 - `sampleThresholdOrder`: returns `{ trials, mean, stderr, samples }`.
 - `createOrderSampler`: union-find trial over `n` cells plus two virtual top/bottom nodes.
 
-`estimatePc`, `sampleThresholdOrder` and the server accept `width` and `height` separately; giving only one makes a square, and the legacy `size` option still works.
+The core functions resolve shape through a shared helper: `width` and `height` are accepted separately, giving only one makes a square, and the legacy `size` option still works for them (`estimatePc`, `spanProbability`, `sampleThresholdOrder`, `createOrderSampler`). The server HTTP body accepts `width` and `height` (not `size`).
 
 ## Finite-size scaling
 
-At finite size the measured `p_c(L)` is not exactly `p_c(infinity)`: the leading correction scales as `L^(-1/nu)` with `nu = 4/3`, so `p_c(L) = p_c(infinity) + a * L^(-1/nu)`. The convergence panels show that different sizes settle onto the same value within error bars as trials accumulate, and the server fits this model by ordinary least squares per aspect-ratio group, using `p_c = mean f*` and `stderr` from each pool and `L = sqrt(width * height)`. Pools with fewer than 2 trials, no meaningful error, or a curve that did not bracket 0.5 are flagged and excluded; at least 3 distinct sizes within a group are required, otherwise that group reports `need 3 sizes`. The fit returns `p_c(infinity)` with its OLS standard error, slope `a`, residuals, and RMS residual, and the panel draws `p_c(infinity)` as a dashed line with an uncertainty band. Very small sizes (such as `2x2` and `4x4`) sit far outside the leading scaling regime, so their inclusion pulls the unweighted fit; the extrapolation tightens as larger sizes in the group accumulate data. When a sampler or ladder step is stopped its samples remain in its pool, so convergence points keep their accumulated statistics.
+At finite size the measured `p_c(L)` is not exactly `p_c(infinity)`: the leading correction scales as `L^(-1/nu)` with `nu = 4/3`, so `p_c(L) = p_c(infinity) + a * L^(-1/nu)`. The convergence panels show that different sizes settle onto the same value within error bars as trials accumulate, and the server fits this model by unweighted ordinary least squares per aspect-ratio group, using each included pool's `p_c` and `pc_error` (`mean f*` and `stderr` for order pools; the `0.5`-crossing estimate and its binomial error for sweep pools) and `L = sqrt(width * height)`. Pools are excluded and flagged with a `reason` when they have fewer than 2 trials, no `pc` or `pc_error`, a non-positive error, or a curve that did not bracket `0.5`; at least 3 distinct sizes within a group are required, otherwise that group reports `need 3 sizes`. The fit returns `p_c(infinity)` with its OLS standard error, slope `a`, residuals, and RMS residual, and the panel draws `p_c(infinity)` as a dashed line with an uncertainty band. Very small sizes (such as `2x2` and `4x4`) sit far outside the leading scaling regime, so their inclusion pulls the unweighted fit; the extrapolation tightens as larger sizes in the group accumulate data. When a sampler or ladder step is stopped its samples remain in its pool, so convergence points keep their accumulated statistics.
 
 ## CLI
 
@@ -129,6 +133,8 @@ npm run build            # compiles src/ into dist/
 node dist/sweep.js       # default: order method, 4-neighbour, L = 16, 32, 64, 128, 256
 node src/sweep.ts        # same CLI directly on Node >= 24 via type stripping
 ```
+
+`package.json` sets `"private": true` and `license` BSD-2-Clause, and its `serve` script is `node dist/server.js`; `tsconfig.json` sets `"tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"`, so the incremental cache lives inside `dist/` and `npm run build` (which starts with `rimraf dist`) always emits a complete `dist/` even after `npm test` (`tsc --noEmit`).
 
 | flag | default | meaning |
 |---|---|---|
@@ -196,7 +202,7 @@ node dist/server.js --port 3000
 # development alternative on Node >= 24: node src/server.ts --port 3000
 ```
 
-Open `http://localhost:3000`. The compiled server uses `dist/sampler-worker.js`; when run from `src/server.ts` with Node type stripping it uses `src/sampler-worker.ts`.
+Open `http://localhost:3000` (`--port` defaults to `3000`). The compiled server uses `dist/sampler-worker.js`; when run from `src/server.ts` with Node type stripping it uses `src/sampler-worker.ts`.
 
 The server is a long-lived `node:http` process with no extra dependencies that runs many sampler instances concurrently, one `worker_threads` worker per sampler. `POST /api/samplers` returns immediately and starts a new worker, so samplers can be added and removed at any time without restarting the server. A sampler that throws or exits unexpectedly is marked `status: "error"` with its message on that sampler only; the server and all other samplers keep running.
 
@@ -211,14 +217,14 @@ A sampler has one of four states:
 
 A sampler has its own `width x height`, connectivity 4 or 8, seed, and mode. The default `order` mode fills a fresh random permutation `i = 0 -> i*` per trial and repeats continuously in small batches that yield to the event loop between batches; it runs until stopped. `sweep` is the optional Bernoulli spanning-probability mode (`pMin`, `pMax`, `pStep`); `fixed` is an optional API-only mode that streams one grid fill per trial for external consumers and is not shown in the dashboard. An optional `trials` / `trialsCap` parameter caps a sampler (0 or absent means run forever).
 
-Samplers with the same geometry and method share one pool keyed by `(width, height, connectivity, method)` (sweep pools also include their `p` grid). Any two `order` samplers on the same `w x h` and connectivity feed one shared accumulator, so the pool result is distributed exactly like a single sampler with `trials = sum`; the sampler's own row still shows its own `trials_done`, elapsed time and rate, while its `p_c` comes from the pool. Removing or stopping a sampler never discards the samples it contributed: they stay in the pool (the pool remains even with zero active samplers), and a new sampler of the same key joins the existing pool. `Stop` keeps the sampler row with frozen own stats and the pool's `p_c +/- stderr` at the time it stopped while the pool keeps counting from other samplers; `Resume` continues the same instance into the same pool from a new permutation loop; `Remove` (`DELETE`) removes the row but leaves the pool's samples intact.
+Order and sweep samplers with the same geometry and method share one pool keyed by `(width, height, connectivity, method)` (sweep pools also include their `p` grid); `fixed` samplers have no pool (`pool_key: null`) and are not included in convergence fits. Any two `order` samplers on the same `w x h` and connectivity feed one shared accumulator, so the pool result is distributed exactly like a single sampler with `trials = sum`; the sampler's own row still shows its own `trials_done`, elapsed time and rate, while its `p_c` comes from the pool. Removing or stopping a sampler never discards the samples it contributed: they stay in the pool (the pool remains even with zero active samplers), and a new sampler of the same key joins the existing pool. `Stop` keeps the sampler row with frozen own stats and the pool's `p_c +/- stderr` at the time it stopped while the pool keeps counting from other samplers; `Resume` continues the same instance into the same pool from a new permutation loop; `Remove` (`DELETE`) removes the row but leaves the pool's samples intact.
 
 The dashboard is a plain DOM + Canvas 2D page served at `/` with no framework and no external URLs, updated live through Server-Sent Events without reloading. There is no fill-probability slider, no speed slider, no grid canvas and no single-trial visualiser: the page is the sampler dashboard.
 
 | piece | what it shows |
 |---|---|
-| Top bar | `+ Add sampler` (width, height, mode, connectivity, seed, optional trial cap; `pMin`/`pMax`/`pStep` appear only for the optional sweep mode) and `+ size series` (spawns one running order sampler for each of `16, 32, 64, 128, 256`), plus live sampler and pool counts. |
-| Pools table | Primary table: one row per pool with its key, `w x h`, method, connectivity, contributing samplers, count, `mean f* +/- stderr`, median, std, min, max, and combined rate (hover the mean cell for `p10`, `q1`, `q3`, `p90`). |
+| Top bar | `+ Add sampler` opens the new-sampler form (width, height, mode, connectivity, seed, optional trial cap; `pMin`/`pMax`/`pStep` appear only for the optional sweep mode) and `+ size series` spawns one running order sampler for each of `16, 32, 64, 128, 256`; also shows live sampler and pool counts. |
+| Pools table | Primary table: one row per pool with its key, `w x h`, method, connectivity, contributing samplers, count, `mean f* +/- stderr`, median, std, min, max, and combined rate (for order pools, hover the mean cell for `p10`, `q1`, `q3`, `p90`). |
 | Samplers table | Each instance with id, pool, `w x h`, method, connectivity, status, its own `trials_done`, elapsed time, pool `p_c +/- stderr`, and Stop / Resume / Remove buttons. |
 | Fill-fraction curve | Empirical CDF of `f*` per pool against `f = i / n` on a 0..1 axis with a vertical marker at `0.59274605079`. |
 | Size ladder | Walks sizes by doubling: for `L = start, 2*start, 4*start, ...` it runs `L x L`, then `L x 2L`, then `2L x L`, then moves to the `2L` square and repeats (`2x2, 2x4, 4x2, 4x4, 4x8, 8x4, 8x8, 8x16, 16x8, ...`). |
@@ -241,22 +247,6 @@ For the current step the server keeps the cumulative `std` of the pool's `f*` sa
 ### Convergence
 
 Grouped by aspect ratio `w:h`: each aspect group gets its own panel, plotting `p_c +/- stderr` against `L = sqrt(w * h)` (the geometric mean of the two sides) on a log axis, with its own dashed finite-size-scaling line and uncertainty band once it has at least 3 distinct sizes. The title labels each group, for example `aspect 1:1 (square) -> p_c(infinity) ~= 0.59275 +/- ...` or `aspect 2:1 (wide) -> ...`; the `0.59274605079` reference line appears only on the `1:1` group. The infinite-size limit is the same for every aspect ratio; the aspect ratio only changes the size of the finite-size correction (wide grids sit below the limit and tall grids above it), so each aspect-ratio group gets its own fit; the model and fit are described in the top-level [Finite-size scaling](#finite-size-scaling) section.
-
-## HTTP API
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/samplers` | List sampler instances with params, status, error, own `trials_done`, elapsed, rate, pool key, and pool `pc` / `pc_error`. |
-| `POST` | `/api/samplers` | Add a sampler immediately without restarting. JSON body: `mode` (`order` default, `sweep`, `fixed`), `width`, `height` (2..256 each; default 48 square), `connectivity` (4 or 8), optional `seed`, optional `trials` / `trialsCap` (0 or absent = endless), and for `sweep`: `pMin`, `pMax`, `pStep`. Returns `201` with `{ sampler, pool, scaling }`. |
-| `POST` | `/api/samplers/:id/stop` | Stop a running sampler; its row stays with status `stopped` and frozen stats. Returns `{ sampler, pool, scaling }`. |
-| `POST` | `/api/samplers/:id/resume` | Resume a stopped sampler into the same pool with a new permutation loop. Returns `{ sampler, pool, scaling }`. |
-| `DELETE` | `/api/samplers/:id` | Stop and remove the sampler row; its samples remain in the pool. Returns `{ ok, id, pool, scaling }`. |
-| `GET` | `/api/pools` | List pools with key, color, geometry, `sampler_ids`, `active_samplers`, `trials_done`, `pc`, `pc_error`, `stats` (`count`, `mean`, `median`, `std`, `stderr`, `min`, `max`, `p10`, `q1`, `q3`, `p90`), and `curve`. |
-| `GET` | `/api/scaling` | Aspect-grouped convergence: `nu`, `exponent`, `required_sizes`, `L_definition` (`sqrt(width*height)`), and `groups`; each group has `aspect`, `aspect_value`, `orientation`, `reference` (0.59274605079 only for 1:1), `status` (`ok` or `need 3 sizes`), `distinct_sizes`, `pools` (each with `pool_key`, `width`, `height`, `aspect`, `L`, `trials_done`, `pc`, `pc_error`, `included`, `reason`), and `fit` (`pc_infinity`, `pc_infinity_error`, `slope`, `residual_rms`, `points_used`, `residuals`). |
-| `GET` | `/api/series` | List size ladders with status, config, current step, and per-step state, trials, cumulative `std`, window `std`, relative difference, check count, and `std`-versus-trials trend checkpoints. |
-| `POST` | `/api/series` | Start a size ladder. JSON body: `start` (default 2), `pattern` (`"double"`), `tolerance` (default 0.01), `window` (default 2000, max 4096), `consecutive` (default 3), `minTrials` (default 10000), `connectivity` (4 or 8), optional `seed`. Returns `201` with `{ series, sampler, pool, scaling }`. |
-| `DELETE` | `/api/series/:id` | Stop the ladder and its active sampler (the sampler row stays with status `stopped`); pooled samples remain. Returns `{ ok, id, series, sampler, pool, scaling }`. |
-| `GET` | `/api/events` | Server-Sent Events stream: `snapshot` on connect, then `added`, `update`, `removed`, `series`, and `frame` (for optional fixed-mode samplers) events. |
 
 ## License
 
