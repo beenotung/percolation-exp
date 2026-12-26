@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Percolation Experiment - 2D Square Lattice</title>
+    <style>
+      :root {
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --text: #1f2933;
+        --muted: #5c6b7a;
+        --border: #dde3ea;
+        --accent: #1c4ed8;
+        --empty: #e9ecef;
+        --filled: #4c6ef5;
+        --spanning: #f76707;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        line-height: 1.5;
+      }
+      header,
+      main {
+        max-width: 68rem;
+        margin: 0 auto;
+        padding: 0 1rem;
+      }
+      header {
+        padding-top: 1.75rem;
+        padding-bottom: 0.5rem;
+      }
+      h1 {
+        font-size: 1.65rem;
+        margin: 0 0 0.35rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        margin: 0 0 0.75rem;
+      }
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+        padding-bottom: 2.5rem;
+      }
+      .card {
+        background: var(--card);
+        border: 0.0625rem solid var(--border);
+        border-radius: 0.75rem;
+        padding: 1.25rem;
+        box-shadow: 0 0.0625rem 0.1875rem rgba(15, 23, 42, 0.06);
+      }
+      .grid-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 35rem) minmax(13rem, 1fr);
+        gap: 1.5rem;
+        align-items: start;
+      }
+      @media (max-width: 52rem) {
+        .grid-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .grid-canvas {
+        display: block;
+        width: 100%;
+        max-width: 35rem;
+        height: auto;
+        aspect-ratio: 1 / 1;
+        border-radius: 0.5rem;
+        background: var(--empty);
+      }
+      .controls {
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+      }
+      .button-row {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        color: var(--text);
+        background: #ffffff;
+        border: 0.0625rem solid #c3ccd8;
+        border-radius: 0.45rem;
+        padding: 0.45rem 0.9rem;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: #f1f4f8;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+      button.primary:hover:not(:disabled) {
+        background: #1740b6;
+      }
+      .control-row {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      .control-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 0.5rem;
+        font-size: 0.92rem;
+      }
+      .control-head output {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      input[type='range'] {
+        width: 100%;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.92rem;
+        cursor: pointer;
+      }
+      .check-row input {
+        width: 1rem;
+        height: 1rem;
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      .readout {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        background: #f8fafc;
+        border: 0.0625rem solid #e2e8f0;
+        border-radius: 0.5rem;
+        padding: 0.75rem;
+        font-size: 0.9rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .readout-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      .readout-row span {
+        color: var(--muted);
+      }
+      .readout-row strong.is-spanning {
+        color: #d9480f;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+      .legend-swatch {
+        display: inline-block;
+        width: 0.8rem;
+        height: 0.8rem;
+        border-radius: 0.2rem;
+        flex: none;
+      }
+      .swatch-empty {
+        background: var(--empty);
+        border: 0.0625rem solid #cfd6de;
+      }
+      .swatch-filled {
+        background: var(--filled);
+      }
+      .swatch-spanning {
+        background: var(--spanning);
+      }
+      .section-note {
+        margin: -0.25rem 0 0.9rem;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+      .curve-controls {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.9rem;
+      }
+      .progress-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex: 1 1 16rem;
+        min-width: 0;
+      }
+      progress {
+        flex: 1 1 auto;
+        height: 0.65rem;
+        accent-color: var(--accent);
+      }
+      #sweep-progress-text {
+        font-size: 0.88rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .curve-canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 0.0625rem solid var(--border);
+        border-radius: 0.5rem;
+        background: #ffffff;
+      }
+      .curve-results {
+        list-style: none;
+        margin: 0.9rem 0 0;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        font-size: 0.9rem;
+      }
+      .curve-results:empty {
+        display: none;
+      }
+      .curve-results li {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .curve-results strong {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Site percolation on the 2D square lattice</h1>
+      <p class="subtitle">Fill lattice sites at random. At the critical probability p<sub>c</sub> = 0.59274621... a spanning cluster first appears (top-to-bottom connectivity).</p>
+    </header>
+    <main>
+      <section class="card">
+        <h2>Grid view</h2>
+        <div class="grid-layout">
+          <canvas id="grid-canvas" class="grid-canvas" width="560" height="560" aria-label="Percolation grid"></canvas>
+          <div class="controls">
+            <div class="button-row">
+              <button id="play-button" type="button">Pause</button>
+              <button id="reset-button" type="button">Reset</button>
+            </div>
+            <div class="control-row">
+              <div class="control-head">
+                <label for="p-slider">Fill probability p</label>
+                <output id="p-value" for="p-slider">0.593</output>
+              </div>
+              <input id="p-slider" type="range" min="0" max="1" step="0.001" value="0.593" />
+            </div>
+            <div class="control-row">
+              <div class="control-head">
+                <label for="size-slider">Grid size L</label>
+                <output id="size-value" for="size-slider">48</output>
+              </div>
+              <input id="size-slider" type="range" min="8" max="128" step="8" value="48" />
+            </div>
+            <div class="control-row">
+              <div class="control-head">
+                <label for="speed-slider">Animation speed</label>
+                <output id="speed-value" for="speed-slider">-</output>
+              </div>
+              <input id="speed-slider" type="range" min="1" max="100" step="1" value="68" />
+            </div>
+            <label class="check-row" for="connectivity-toggle">
+              <input id="connectivity-toggle" type="checkbox" />
+              <span>8-neighbour (Moore) connectivity</span>
+            </label>
+            <div class="readout">
+              <div class="readout-row"><span>Fill fraction</span><strong id="fill-readout">-</strong></div>
+              <div class="readout-row"><span>Spans top to bottom</span><strong id="span-readout">no</strong></div>
+              <div class="readout-row"><span>Target filled sites at p</span><strong id="target-readout">-</strong></div>
+            </div>
+            <div class="legend">
+              <span class="legend-item"><i class="legend-swatch swatch-empty"></i>Empty</span>
+              <span class="legend-item"><i class="legend-swatch swatch-filled"></i>Filled</span>
+              <span class="legend-item"><i class="legend-swatch swatch-spanning"></i>Spanning cluster</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Curve view</h2>
+        <p class="section-note">Monte Carlo spanning probability versus p (4-neighbour) for several grid sizes. Each curve crosses 0.5 near p<sub>c</sub>; the measured crossing is marked for each size.</p>
+        <div class="curve-controls">
+          <button id="run-sweep-button" type="button" class="primary">Run sweep</button>
+          <div class="progress-wrap">
+            <progress id="sweep-progress" max="1" value="0"></progress>
+            <span id="sweep-progress-text">Not run yet</span>
+          </div>
+        </div>
+        <canvas id="curve-canvas" class="curve-canvas" width="900" height="460" aria-label="Spanning probability curve"></canvas>
+        <ul id="curve-results" class="curve-results"></ul>
+      </section>
+    </main>
+    <script src="dist/percolation.js"></script>
+    <script src="dist/web.js"></script>
+  </body>
+</html>
