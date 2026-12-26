@@ -14,7 +14,8 @@
     "clean": "rimraf dist",
     "build": "rimraf dist && tsc -p . && rimraf dist/tsconfig.tsbuildinfo dist/*.test.d.ts dist/*.test.js dist/*.spec.d.ts dist/*.spec.js",
     "tsc": "tsc -p .",
-    "dev": "tsc -p . --watch"
+    "dev": "tsc -p . --watch",
+    "serve": "node dist/server.js"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
