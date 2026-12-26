@@ -204,7 +204,7 @@ node dist/server.js --port 3000
 
 Open `http://localhost:3000` (`--port` defaults to `3000`). The compiled server uses `dist/sampler-worker.js`; when run from `src/server.ts` with Node type stripping it uses `src/sampler-worker.ts`.
 
-The server is a long-lived `node:http` process with no extra dependencies that runs many sampler instances concurrently, one `worker_threads` worker per sampler. `POST /api/samplers` returns immediately and starts a new worker, so samplers can be added and removed at any time without restarting the server. A sampler that throws or exits unexpectedly is marked `status: "error"` with its message on that sampler only; the server and all other samplers keep running.
+The server is a long-lived `node:http` process with no extra dependencies that runs many sampler instances concurrently, one `worker_threads` worker per sampler. `POST /api/samplers` returns immediately and starts a new worker, so samplers can be added and removed at any time without restarting the server. A sampler that throws or exits unexpectedly is marked `status: "error"` with its message on that sampler only; the server and all other samplers keep running. The dashboard drives the server through a small JSON + SSE API under `/api`; the endpoints are listed in [docs/http-api.md](./docs/http-api.md).
 
 A sampler has one of four states:
 
